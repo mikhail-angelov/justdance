@@ -5,10 +5,10 @@ import './style.css'
 import { createIcons, Music2, LockKeyhole, ScanLine, Trophy, CircleHelp, Maximize, Volume2, VolumeX, UserRound, UsersRound, Play, CirclePlay, Pause, X } from 'lucide'
 import { playback } from './playback'
 import { catalog, renderCatalog, stopSample } from './catalog'
-import { songs, loadTrack, event } from './library'
+import { songs, loadTrack, event, read } from './library'
 import { unlockSound, celebrate, stopEffects } from './effects'
 import './admin'
-import { drawCamera, drawCoaches } from './poses'
+import { drawCamera, drawSkeletons } from './poses'
 import { coachesAt, Score } from './scoring'
 
 const el = <T extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<T>(selector)!
@@ -19,6 +19,9 @@ const dialog = el<HTMLDialogElement>('#modal'), content = el('#content')
 const canvas = el<HTMLCanvasElement>('#monitor canvas'), feed = el<HTMLCanvasElement>('#feed')
 const debugMode = el<HTMLInputElement>('#debug-mode')
 const debugButton = el<HTMLButtonElement>('#debug')
+const debugOptions = el('#debug-options')
+const showCamera = el<HTMLButtonElement>('#debug-camera')
+const showReference = el<HTMLButtonElement>('#debug-reference')
 const continueButton = el<HTMLButtonElement>('#continue')
 const reference = el<HTMLCanvasElement>('#reference')
 let referenceFrame = 0
@@ -27,7 +30,16 @@ let readySince = 0
 const status = el('#status'), meters = el('#meters'), countdown = el('#countdown')
 const pause = el('#break')
 let count = 1
+const detector = el('#detector')
+const progress = el<HTMLProgressElement>('#model-progress')
+const modelLabel = detector.querySelector('label')!
+const percentage = detector.querySelector('strong')!
+const retryModel = el<HTMLButtonElement>('#retry-model')
+const retryTrack = el<HTMLButtonElement>('#retry-track')
 let worker: Worker | undefined
+let modelPlayers = 0
+let cameraReady = false
+let modelTimeout = 0
 let track: Track | null = null
 let players: {name: string, score: Score, meter: HTMLElement}[] = []
 let timer = 0
@@ -38,6 +50,7 @@ function mode(n: number) {
   el('#solo').setAttribute('aria-pressed', String(n === 1))
   el('#duo').setAttribute('aria-pressed', String(n === 2))
   el('#preview').setAttribute('aria-pressed', String(n === 0))
+  if (debugMode.checked) syncDebug()
   if (n) {
     try { localStorage.setItem('move.players', String(n)) } catch {}
   }
@@ -151,8 +164,7 @@ function finish() {
 
 function stopCamera() {
   generation++
-  worker?.terminate()
-  worker = undefined
+  cameraReady = false
   const stream = camera.srcObject as MediaStream | null
   stream?.getTracks().forEach(t => t.stop())
   camera.srcObject = null
@@ -169,6 +181,8 @@ function exit() {
   players = []
   stage.hidden = setup.hidden = true
   home.hidden = false
+  el('.filters').append(detector)
+  syncDebug()
   renderCatalog()
 }
 document.querySelectorAll<HTMLButtonElement>('.exit').forEach(b => b.onclick = exit)
@@ -179,20 +193,42 @@ function drawReference(previous = -1) {
   const time = clip.currentTime
   const index = Math.min(track.frames.length - 1, Math.round(time * track.fps))
   if (previous !== index) {
-    drawCoaches(reference, coachesAt(track, index))
+    drawSkeletons(reference, coachesAt(track, index))
   }
   referenceFrame = requestAnimationFrame(() => drawReference(index))
 }
 
 function syncDebug() {
-  reference.hidden = !debugMode.checked || stage.hidden || !track
+  const anchor = !stage.hidden ? debugButton : !setup.hidden ? el('.setup-debug') : el('#level')
+  if (anchor.nextElementSibling !== debugOptions) anchor.after(debugOptions)
+  showReference.hidden = home.hidden && !!selected.freestyle
+  showCamera.hidden = !stage.hidden ? !players.length : !home.hidden && !count
+  debugOptions.hidden = !debugMode.checked || (showCamera.hidden && showReference.hidden)
+  camera.hidden = debugMode.checked && showCamera.ariaPressed !== 'true'
+  reference.hidden = !debugMode.checked || stage.hidden || !track || showReference.ariaPressed !== 'true'
   feed.hidden = !debugMode.checked || stage.hidden || !players.length
   for (const button of [debugButton, el('#menu-debug')]) {
     button.setAttribute('aria-pressed', String(debugMode.checked))
   }
   if (feed.hidden) drawCamera(feed, [])
+  else {
+    const size = camera.hidden ? reference : canvas
+    if (feed.width !== size.width || feed.height !== size.height) {
+      feed.width = size.width
+      feed.height = size.height
+    }
+  }
   cancelAnimationFrame(referenceFrame)
   if (!reference.hidden && !debugButton.disabled && track) drawReference()
+}
+for (const button of [showCamera,showReference]) {
+  const key = 'move.' + button.id
+  button.ariaPressed = String(read(key,true))
+  button.onclick = () => {
+    button.ariaPressed = String(button.ariaPressed !== 'true')
+    try { localStorage.setItem(key,button.ariaPressed) } catch {}
+    syncDebug()
+  }
 }
 debugMode.onchange = syncDebug
 debugButton.onclick = el('#menu-debug').onclick = () => {
@@ -206,8 +242,9 @@ function update(poses: Pose[], time: number, frame?: ImageBitmap) {
     const center = (p[0][0] + p[1][0]) / 2
     return count === 1 || (center < width / 2 ? 0 : 1) === i
   }))
-  if (frame && !feed.hidden) {
-    drawCamera(feed, bodies, frame)
+  if (!feed.hidden) {
+    if (camera.hidden) drawSkeletons(feed, bodies, height)
+    else if (frame) drawCamera(feed, bodies, frame)
   }
   if (!setup.hidden) {
     drawCamera(canvas, bodies)
@@ -241,20 +278,98 @@ function update(poses: Pose[], time: number, frame?: ImageBitmap) {
   }
 }
 
+function modelFailed(message: string) {
+  clearTimeout(modelTimeout)
+  worker?.terminate()
+  worker = undefined
+  modelPlayers = 0
+  readySince = 0
+  continueButton.disabled = true
+  modelLabel.textContent = message
+  retryModel.hidden = false
+  progress.hidden = percentage.hidden = true
+  if (!setup.hidden && cameraReady) status.textContent = 'Повтори загрузку или выбери «Просмотр» в меню.'
+  if (players.length) problem(message)
+}
+
+function modelProgress(value: number) {
+  clearTimeout(modelTimeout)
+  progress.hidden = percentage.hidden = false
+  retryModel.hidden = true
+  progress.value = value
+  percentage.textContent = value+'%'
+  modelLabel.textContent = value === 100 ? 'Модель готова' :
+    value >= 95 ? 'Запуск модели' : 'Загрузка модели'
+  if (value < 100) {
+    modelTimeout = window.setTimeout(()=>modelFailed('Загрузка остановилась'),45000)
+  }
+}
+
+function startCapture() {
+  if (!worker || !cameraReady || !modelPlayers || setup.hidden) return
+  if (modelPlayers !== count) {
+    modelPlayers = 0
+    modelProgress(95)
+    worker.postMessage({count})
+    return
+  }
+  status.textContent = 'Проверяем положение в кадре…'
+  capture(worker,generation)
+}
+
+function preloadModel() {
+  modelProgress(0)
+  if (!setup.hidden && cameraReady) status.textContent = 'Подготовка распознавания…'
+  try {
+    const current = new Worker(new URL('./pose.worker.ts', import.meta.url), { type: 'module' })
+    worker = current
+    current.onerror = () => {
+      if (worker === current) modelFailed('Не удалось запустить распознавание')
+    }
+    current.onmessage = ({ data }) => {
+      if (worker !== current || (data.id !== undefined && data.id !== generation)) {
+        data.frame?.close()
+        return
+      }
+      if (data.error) {
+        console.error(data.error)
+        return modelFailed(data.id !== undefined ? 'Ошибка распознавания движений' :
+          progress.value >= 95 ? 'Не удалось запустить модель' : 'Не удалось загрузить модель')
+      }
+      if (data.progress !== undefined) return modelProgress(data.progress)
+      if (data.ready) {
+        modelPlayers = data.ready
+        modelProgress(100)
+        return startCapture()
+      }
+      if (!setup.hidden) continueButton.disabled = false
+      update(data.poses,data.time,data.frame)
+      data.frame?.close()
+      capture(current,data.id)
+    }
+    current.postMessage({count:count || 1})
+  } catch (error) {
+    console.error(error)
+    modelFailed('Не удалось запустить распознавание')
+  }
+}
+retryModel.onclick = preloadModel
+preloadModel()
+
 // Only transfer a frame when the worker is idle, so slow devices skip frames instead of accumulating lag.
-function capture(current: Worker) {
+function capture(current: Worker, id: number) {
   requestAnimationFrame(async timestamp => {
-    if (worker !== current) return
+    if (worker !== current || generation !== id) return
     if ((!setup.hidden || !clip.paused || !feed.hidden) && camera.readyState >= 2) {
       const time = clip.currentTime
       try {
         const frame = await createImageBitmap(camera)
-        if (worker !== current) return frame.close()
-        current.postMessage({ frame, time, timestamp, debug: !feed.hidden }, [frame])
+        if (worker !== current || generation !== id) return frame.close()
+        current.postMessage({ frame, time, timestamp, id, debug: !feed.hidden && !camera.hidden }, [frame])
       } catch {
-        if (worker === current) problem('Камера недоступна. Проверь подключение.')
+        if (worker === current && generation === id) problem('Камера недоступна. Проверь подключение.')
       }
-    } else capture(current)
+    } else capture(current,id)
   })
 }
 
@@ -263,10 +378,33 @@ function problem(message: string) {
   show('Не удалось начать')
   content.textContent = message
 }
+async function prepareTrack(id: number) {
+  retryTrack.hidden = true
+  status.textContent = 'Загружаем движения трека…'
+  try {
+    const data = await loadTrack(selected)
+    if (id !== generation) return
+    track = data
+    cameraReady = true
+    status.textContent = worker ? 'Подготовка распознавания…' : 'Повтори загрузку модели.'
+    startCapture()
+  } catch (error) {
+    if (id !== generation) return
+    console.error(error)
+    status.textContent = 'Не удалось загрузить движения для этого трека.'
+    retryTrack.hidden = false
+  }
+}
+retryTrack.onclick = () => prepareTrack(generation)
+
 async function prepare() {
   dialog.close()
   home.hidden = true
   setup.hidden = false
+  status.after(detector)
+  if (!worker) preloadModel()
+  syncDebug()
+  retryTrack.hidden = true
   continueButton.disabled = true
   unlockSound()
   readySince = 0
@@ -282,32 +420,15 @@ async function prepare() {
     stream.getVideoTracks()[0].onended = () => {
       if (id === generation) problem('Камера отключилась. Проверь подключение и повтори попытку.')
     }
-    status.textContent = 'Загружаем модель движений…'
     await camera.play()
-    const data = await loadTrack(selected)
     if (id !== generation) return
-    track = data
-    feed.width = canvas.width = camera.videoWidth
-    feed.height = canvas.height = camera.videoHeight
-    const current = new Worker(new URL('./pose.worker.ts', import.meta.url), { type: 'module' })
-    worker = current
-    current.onerror = () => problem('Ошибка запуска модели. Открой игру в актуальной версии Chrome.')
-    current.onmessage = ({ data }) => {
-      if (worker !== current) return
-      if (data.error) {
-        console.error(data.error)
-        return problem('Не удалось загрузить модель движений. Проверь файл pose.task и перезапусти игру.')
-      }
-      if (data.ready) continueButton.disabled = false
-      if (data.poses) update(data.poses, data.time, data.frame)
-      data.frame?.close()
-      capture(current)
-    }
-    current.postMessage({ count })
+    canvas.width = camera.videoWidth
+    canvas.height = camera.videoHeight
+    await prepareTrack(id)
   } catch (error) {
     if (id !== generation) return
     console.error(error)
-    problem(camera.srcObject ? 'Проверь файл движений и подключение камеры.' :
+    problem(camera.srcObject ? 'Проверь подключение камеры.' :
       'Разреши браузеру использовать камеру и закрой другие приложения, которые её занимают. Без камеры доступен «Просмотр».')
   }
 }

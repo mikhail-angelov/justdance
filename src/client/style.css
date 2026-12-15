@@ -140,6 +140,7 @@ dialog p,.privacy { font-size: .86em }
 #camera { transform: scaleX(-1) }
 .setup-debug { display: flex; align-items: center; gap: .45em; cursor: pointer }
 .setup-debug input { width: 1.1em; height: 1.1em; accent-color: var(--ink) }
+.setup-options { display:flex; align-items:center; justify-content:center; flex-wrap:wrap; gap:.6em }
 .privacy { font-weight: 500 }
 #stage { display: flex; position: fixed; inset: 0; background: #100e11; color: white; font-size: clamp(15px,1.5vw,32px) }
 #playfield {
@@ -223,17 +224,40 @@ article small { text-align: right }
 dialog .stars { margin-block: .45em .7em }
 #debug { border-radius: 2em; font-size: .9em; min-height: 2.94em; padding-inline: 1em }
 #debug[aria-pressed=true] { color: var(--ink); background: var(--lime); border-color: var(--lime) }
+#debug-options {
+  display:flex; align-items:center; gap:.25em; padding:.25em; font-size:.84em;
+  background:var(--ink); color:var(--paper); border:1px solid #ffffff50; border-radius:2em;
+}
+#debug-options button {
+  border:0; border-radius:2em; padding:.62em .85em; font-weight:700; gap:.5em;
+  background:transparent; color:inherit; white-space:nowrap;
+}
+#debug-options button:hover { background:#ffffff20; transform:none }
+#debug-options button::before {
+  content:''; width:1.75em; height:1em; border-radius:1em;
+  background:radial-gradient(circle at .5em 50%,white .33em,transparent .37em), #716c65;
+}
+#debug-options [aria-pressed=true]::before {
+  background:radial-gradient(circle at 1.25em 50%,var(--ink) .33em,transparent .37em), var(--lime);
+}
+#debug-options #debug-reference[aria-pressed=true]::before {
+  background:radial-gradient(circle at 1.25em 50%,var(--ink) .33em,transparent .37em), #65dcff;
+}
 #reference,#feed { align-self: center; object-fit: contain; max-height: 100%; pointer-events: none }
-#reference { grid-area: ref; width: min(16vw, 36vh) }
-#feed { grid-area: camera; width: min(20vw, 40vh); border-radius: .6em }
-#playfield:has(#reference:not([hidden])) { column-gap: .45em }
+#reference { grid-area: ref; width: min(16vw, 36vh); margin-right:.45em }
+#feed { grid-area: camera; width: min(20vw, 40vh); margin-left:.45em; border-radius: .6em }
+@media (min-width:701px) {
+  .tools:has(#debug-options:not([hidden])) { font-size:max(14px,.78em) }
+  .tools:has(#debug-options:not([hidden])) #source span { display:none }
+}
 @media (max-aspect-ratio: 1/1) {
   #playfield {
     grid-template-areas: "hud hud" "media media" "timeline timeline" "ref camera";
     grid-template-columns: 1fr 1fr;
     grid-template-rows: auto minmax(200px,1fr) auto auto;
   }
-  #reference, #feed { width: 100%; height: 29svh }
+  #reference, #feed { width: 100%; height: 29svh; margin:0 }
+  #playfield:has(#reference[hidden]) #feed, #playfield:has(#feed[hidden]) #reference { grid-column:1/-1 }
   .tools { justify-content: center; flex-wrap: wrap }
 }
 /* Library */
@@ -246,6 +270,23 @@ dialog .stars { margin-block: .45em .7em }
   border: 2px solid; border-radius: 2em; padding: .48em .85em; cursor: pointer;
 }
 .filters #fx { margin-left:auto }
+#detector {
+  display:grid; grid-template-columns:1fr auto; align-items:center; gap:.3em .8em;
+  padding:.62em 1em; background:var(--ink); color:var(--paper); border-radius:1em;
+  font-size:clamp(13px,.9vw,20px); font-weight:650; min-width:17em; text-align:left;
+}
+#detector strong { font-variant-numeric:tabular-nums; color:var(--lime) }
+#model-progress {
+  grid-column:1/-1; width:100%; height:.4em; border:none; border-radius:1em;
+  appearance:none; overflow:hidden; background:#ffffff40; accent-color:var(--lime);
+}
+#model-progress::-webkit-progress-bar { background:transparent }
+#model-progress::-webkit-progress-value { background:var(--lime); border-radius:1em }
+#model-progress::-moz-progress-bar { background:var(--lime) }
+#retry-model { background:var(--lime); color:var(--ink); padding:.42em .68em; border:0; border-radius:2em }
+#retry-track { text-decoration:underline; text-underline-offset:.2em }
+#setup #detector { width:min(88vw,48svh) }
+#setup:has(#detector:not([hidden])) #monitor { width:min(90vw,70svh) }
 #fx[aria-pressed=false] { opacity:.65; text-decoration:line-through }
 #library-note:not(:empty) { padding-bottom:1em; font-weight:650 }
 #songs { grid-template-columns: repeat(auto-fill,minmax(min(100%,310px),1fr)); gap:1.3em }

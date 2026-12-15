@@ -98,7 +98,7 @@ export async function loadTrack(song: Song): Promise<Track | null> {
     return track
   }
   const url = song.base ? song.base+'/track.json' : '/'+song.id+'.json'
-  const response = await fetch(url)
+  const response = await fetch(url,{signal:AbortSignal.timeout(30000)})
   if (!response.ok) throw Error('Missing track')
   return response.json()
 }

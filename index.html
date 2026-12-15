@@ -47,7 +47,17 @@
           <option value="1">Легко</option><option value="2">Средне</option>
           <option value="3">Сложно</option><option value="0">Фристайл</option>
         </select>
+        <div id="debug-options" role="group" aria-label="Отображение в отладке" hidden>
+          <button id="debug-reference" aria-pressed="true" aria-controls="reference" title="Показывать скелеты танцоров слева">Эталон</button>
+          <button id="debug-camera" aria-pressed="true" aria-controls="feed camera" title="Показывать видео с камеры под скелетом игрока">Видео камеры</button>
+        </div>
         <button id="fx" aria-pressed="true" aria-label="Звуки наград" title="Звуки наград"><i data-lucide="music-2"></i><span>Звуки наград</span></button>
+        <div id="detector">
+          <label for="model-progress">Загрузка модели</label>
+          <strong>0%</strong>
+          <progress id="model-progress" value="0" max="100"></progress>
+          <button id="retry-model" hidden>Повторить</button>
+        </div>
       </div>
       <p id="library-note" role="status"></p>
       <div id="songs"></div>
@@ -95,12 +105,15 @@
     <button class="round exit" title="В меню"><i data-lucide="x"></i></button>
     <h2>Встаньте в кадр</h2>
     <p id="status" role="status"></p>
+    <button id="retry-track" hidden>Повторить загрузку трека</button>
     <div id="monitor">
       <video id="camera" autoplay muted playsinline></video>
       <canvas></canvas>
     </div>
     <button class="primary" id="continue" disabled><i data-lucide="play"></i>Продолжить</button>
-    <label class="setup-debug"><input id="debug-mode" type="checkbox">Отладка (D)</label>
+    <div class="setup-options">
+      <label class="setup-debug"><input id="debug-mode" type="checkbox">Отладка (D)</label>
+    </div>
     <p class="privacy">Видео с камеры остаётся на устройстве</p>
   </section>
   <dialog id="modal">
@@ -141,7 +154,7 @@
       <li>В дуэте «Левый» и «Правый» получают до 100 очков каждые полсекунды. От 66% начинается серия. Побеждает игрок с наибольшим счётом.</li>
     </ol>
     <p>Сложность зависит от скорости движений рук в эталоне. Во фристайле набирай очки за активность и размах рук. Ссылки можно добавить первой плиткой.</p>
-    <p>Пробел ставит танец на паузу. Кнопка «Отладка» или клавиша D показывает скелеты танцоров слева и камеру справа. Источник можно переключить кнопкой рядом с «Отладка». В режиме «Просмотр» доступен только эталон, камера и подсчёт очков отключены.</p>
+    <p>Пробел ставит танец на паузу. Нажми «Отладка» или D. «Эталон» показывает скелеты танцоров слева. Выключи «Видео камеры», чтобы справа остались только скелеты игроков. Камера продолжит распознавать движения. В режиме «Просмотр» доступен только эталон, камера и подсчёт очков отключены.</p>
   </template>
 </body>
 </html>

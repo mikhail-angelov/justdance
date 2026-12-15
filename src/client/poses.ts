@@ -50,19 +50,21 @@ export function drawCamera(canvas: HTMLCanvasElement, bodies: Body[], frame?: Im
   })
 }
 
-export function drawCoaches(canvas: HTMLCanvasElement, poses: Pose[]) {
+export function drawSkeletons(canvas: HTMLCanvasElement, poses: Body[], cameraHeight?: number) {
   const ctx = canvas.getContext('2d')!
   ctx.clearRect(0, 0, canvas.width, canvas.height)
-  if (!poses.length) return
-  const visible = poses.flat().filter(p => p[2] >= .4)
+  const visible = poses.flatMap(pose=>pose ?? []).filter(p => p[2] >= .4)
   if (!visible.length) return
   const xs = visible.map(p => p[0])
   const left = Math.min(...xs), right = Math.max(...xs)
-  const scale = Math.min(canvas.width / Math.max(130, right - left + 24), canvas.height / 360)
+  const height = cameraHeight ?? 360
+  const scale = Math.min(canvas.width / (right - left + height / 15), canvas.height / height)
   ctx.save()
   ctx.translate(canvas.width / 2, canvas.height / 2)
   ctx.scale(scale, scale)
-  ctx.translate(-(left + right) / 2, -180)
-  for (const pose of poses) skeleton(ctx, pose, '#65dcff', Math.max(3, 5 / scale))
+  ctx.translate(-(left + right) / 2, -height / 2)
+  poses.forEach((pose,i)=>{
+    if (pose) skeleton(ctx, pose, cameraHeight ? colors[i] : '#65dcff', Math.max(height / 120, 5 / scale))
+  })
   ctx.restore()
 }
