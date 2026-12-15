@@ -57,6 +57,8 @@ async function review() {
     for (const [status,text] of [['accepted','Принять'],['rejected','Отклонить'],['new','Вернуть']]) {
       if (row.status === status) continue
       box.append(button(text,async()=>{
+        if (status==='rejected' && row.processed &&
+          !confirm('Отклонить заявку и удалить файл движений? Вернуть можно будет только описание и ссылки.')) return
         await post('admin/status',{id:row.id,status})
         await review()
       }))
@@ -96,6 +98,8 @@ async function review() {
         ...parseRutube(input('rutube').value),start:input('start').valueAsNumber,
         rutubeStart:input('rutubeStart').valueAsNumber}
       if (!data.youtube && !data.rutube) throw Error('Нужна хотя бы одна ссылка')
+      if (data.rutubeKey && (data.rutubeKey!==song.rutubeKey || data.rutube!==song.rutube) &&
+        !confirm('Все посетители каталога получат ссылку и ключ к приватному видео Rutube. Опубликовать?')) return
       await verifySources(form,{...data,title:song.title},song)
       await post('admin/sources',data)
       Object.assign(song,data)

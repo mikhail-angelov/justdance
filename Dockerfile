@@ -13,7 +13,7 @@ COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY package.json songs.json ./
 COPY src/server ./src/server
-COPY src/types.ts ./src/
+COPY src/types.ts src/track.ts ./src/
 USER node
 EXPOSE 3000
 VOLUME /data

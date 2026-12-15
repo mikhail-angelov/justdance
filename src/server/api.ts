@@ -1,8 +1,9 @@
 import express, { type Request, type Response, type NextFunction } from 'express'
-import type { Song, Track } from '../types.ts'
+import type { Song } from '../types.ts'
+import { validTrack } from '../track.ts'
 import { rateLimit } from 'express-rate-limit'
 import { DatabaseSync } from 'node:sqlite'
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -17,6 +18,8 @@ declare module 'express-serve-static-core' {
 const token = () => randomBytes(32).toString('base64url')
 const digest = (value: string) => createHash('sha256').update(value).digest()
 const safeId = /^[a-zA-Z0-9_-]{1,90}$/
+const submissionBudget = 512 * 1024 ** 2
+const databaseBudget = 1024 ** 3
 const json = <T>(path: string): T => JSON.parse(readFileSync(path, 'utf8'))
 const limit = (max: number, minutes: number) => rateLimit({ windowMs: minutes*60000, limit: max, legacyHeaders: false,
   message: {error:'Слишком много запросов. Попробуй позже.'} })
@@ -28,18 +31,14 @@ function validSources(s: Pick<Song,'youtube'|'rutube'|'rutubeKey'>) {
     (!s.rutubeKey || s.rutube && typeof s.rutubeKey === 'string' && /^[\w-]{1,256}$/.test(s.rutubeKey))
 }
 
-function validTrack(track: Track) {
-  const pose = (p: unknown) => Array.isArray(p) && p.length === 12 &&
-    p.every(point => Array.isArray(point) && point.length === 3 && point.every(Number.isFinite))
-  return track && Number.isFinite(track.fps) && track.fps >= 1 && track.fps <= 60 &&
-    Array.isArray(track.frames) && track.frames.length > 0 && track.frames.length <= 72000 &&
-    track.frames.every(p => p === null || pose(p)) &&
-    (!track.extras || Array.isArray(track.extras) && track.extras.length === track.frames.length &&
-      track.extras.every(row => Array.isArray(row) && row.length <= 5 && row.every(pose)))
-}
-
 export function createApi() {
   const app = express()
+  app.disable('x-powered-by')
+  app.use((_req,res,next)=>{
+    res.set('Content-Security-Policy',"frame-ancestors 'none'")
+    res.set('X-Content-Type-Options','nosniff')
+    next()
+  })
   const root = process.env.MOVE_DATA || join(homedir(), '.local/share/move-party')
   const library = join(root, 'library')
   const videos = join(root, 'videos')
@@ -52,14 +51,19 @@ export function createApi() {
     password = readFileSync(file,'utf8').trim()
   }
   if (!password || password.length < 16) throw Error('Admin password must contain at least 16 characters')
+  const adminId = (secret: string) => createHmac('sha256',password).update(secret).digest('hex')
   const db = new DatabaseSync(join(root, 'move.sqlite'))
-  db.exec(`PRAGMA journal_mode=WAL;
+  const pageSize = Number(db.prepare('PRAGMA page_size').get()!.page_size)
+  db.exec(`PRAGMA max_page_count=${Math.floor(databaseBudget/pageSize)};
+    PRAGMA journal_mode=WAL;
+    PRAGMA journal_size_limit=16777216;
     CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, expires INTEGER NOT NULL, admin INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS submissions (id INTEGER PRIMARY KEY, session TEXT, created TEXT DEFAULT CURRENT_TIMESTAMP,
       song TEXT NOT NULL, track TEXT, status TEXT DEFAULT 'new');
     CREATE TABLE IF NOT EXISTS events (song TEXT, session TEXT, action TEXT, created TEXT DEFAULT CURRENT_TIMESTAMP);
     CREATE INDEX IF NOT EXISTS song_events ON events(song,action);
     CREATE TABLE IF NOT EXISTS sources (id TEXT PRIMARY KEY, data TEXT NOT NULL);`)
+  db.prepare('DELETE FROM sessions WHERE expires<=? OR admin=0').run(Date.now())
 
   function songs() {
     const all = new Map(json<Song[]>('songs.json').map(s => {
@@ -98,49 +102,58 @@ export function createApi() {
   if (process.env.BEHIND_PROXY === '1') app.set('trust proxy',1)
   const sessionTime = 365*86400000
   function remember(req: Request,res: Response,secret: string) {
-    res.cookie('move_sid', secret, {httpOnly:true,secure:req.secure,sameSite:'lax',maxAge:sessionTime})
-  }
-  function newSession(req: Request,res: Response,admin: boolean) {
-    const secret = token()
-    req.sid = digest(secret).toString('hex')
-    req.admin = admin
-    db.prepare('INSERT INTO sessions VALUES (?,?,?)').run(req.sid,Date.now()+sessionTime,Number(admin))
-    remember(req,res,secret)
+    res.cookie('move_sid', secret, {httpOnly:true,secure:req.secure || process.env.NODE_ENV==='production',
+      sameSite:'lax',maxAge:sessionTime})
   }
   api.use((req,res,next)=>{
     res.set('Cache-Control','no-store')
     if (req.method !== 'GET' && (!req.is('application/json') || (req.headers.origin &&
         req.headers.origin !== req.protocol+'://'+req.headers.host))) return res.sendStatus(403)
     const cookie = req.headers.cookie?.match(/(?:^|; *)move_sid=([a-zA-Z0-9_-]{43})(?:;|$)/)?.[1]
-    req.sid = digest(cookie || '').toString('hex')
-    const row = db.prepare('SELECT admin,expires FROM sessions WHERE id=? AND expires>?').get(req.sid,Date.now())
-    if (row) {
-      req.admin = !!row.admin
-      if (cookie && Number(row.expires)-Date.now() < sessionTime/2) {
-        db.prepare('UPDATE sessions SET expires=? WHERE id=?').run(Date.now()+sessionTime,req.sid)
-        remember(req,res,cookie)
-      }
-    } else newSession(req,res,false)
+    // Guest cookies identify analytics only. Only admin logins need a stored session.
+    const secret = cookie || token()
+    if (!cookie && req.path!=='/admin/login') remember(req,res,secret)
+    const id = adminId(secret)
+    const row = cookie && db.prepare('SELECT expires FROM sessions WHERE id=? AND admin=1 AND expires>?').get(id,Date.now())
+    req.admin = !!row
+    req.sid = row ? id : digest(secret).toString('hex')
+    if (row && Number(row.expires)-Date.now() < sessionTime/2) {
+      db.prepare('UPDATE sessions SET expires=? WHERE id=?').run(Date.now()+sessionTime,id)
+      remember(req,res,secret)
+    }
     next()
   })
   api.get('/catalog',(req,res)=>{
     const popular = db.prepare("SELECT song,count(*) AS total FROM events WHERE action='start' GROUP BY song").all()
-    res.json({songs:songs(), popularity:Object.fromEntries(popular.map(r=>[r.song,r.total])),admin:req.admin})
+    const catalog = songs()
+    const published = new Set(catalog.map(s=>s.id))
+    res.json({songs:catalog, popularity:Object.fromEntries(popular.filter(r=>published.has(String(r.song)))
+      .map(r=>[r.song,r.total])),admin:req.admin})
   })
   api.post('/events',limit(150,5),express.json({limit:'1kb'}),(req,res)=>{
     const {id, action} = req.body
     if (typeof id !== 'string' || !safeId.test(id) || !['start','finish','preview'].includes(action)) return res.sendStatus(400)
-    db.prepare('INSERT INTO events(song,session,action) VALUES (?,?,?)').run(id,req.sid,action)
+    const result = db.prepare('INSERT INTO events(song,session,action) VALUES (?,?,?)').run(id,req.sid,action)
+    if (Number(result.lastInsertRowid) % 1000 === 0) {
+      db.exec('DELETE FROM events WHERE rowid <= (SELECT rowid FROM events ORDER BY rowid DESC LIMIT 1 OFFSET 100000)')
+    }
     res.sendStatus(204)
   })
   api.post('/submissions',limit(20,30),express.json({limit:'8mb'}),(req,res)=>{
     const {song,track} = req.body
+    const metadata = JSON.stringify(song)
     if (!song || !validSources(song) || typeof song.title !== 'string' || !song.title.trim() ||
-        JSON.stringify(song).length>1500 || (track != null && !validTrack(track))) {
+        metadata.length>1500 || (track != null && !validTrack(track))) {
       return res.status(400).json({error:'Проверь ссылку, название и файл движений.'})
     }
-    db.prepare('INSERT INTO submissions(session,song,track) VALUES (?,?,?)')
-      .run(req.sid,JSON.stringify(song),track ? JSON.stringify(track) : null)
+    const motion = track ? JSON.stringify({fps:track.fps,frames:track.frames,extras:track.extras}) : null
+    const usage = db.prepare(`SELECT count(*) FILTER (WHERE status!='rejected') AS entries,
+      coalesce(sum(octet_length(song) + coalesce(octet_length(track),0)),0) AS bytes
+      FROM submissions`).get()!
+    if (Number(usage.entries)>=500 || Number(usage.bytes)+Buffer.byteLength(metadata)+Buffer.byteLength(motion || '')>submissionBudget) {
+      return res.status(507).json({error:'Очередь заявок заполнена. Попробуй позже.'})
+    }
+    db.prepare('INSERT INTO submissions(session,song,track) VALUES (?,?,?)').run(req.sid,metadata,motion)
     res.sendStatus(201)
   })
   api.use('/admin',express.json({limit:'4kb'}))
@@ -148,8 +161,10 @@ export function createApi() {
     if (typeof req.body.password !== 'string' || !timingSafeEqual(digest(req.body.password),digest(password))) {
       return res.status(401).json({error:'Неверный пароль'})
     }
-    db.prepare('DELETE FROM sessions WHERE id=? OR expires<?').run(req.sid,Date.now())
-    newSession(req,res,true)
+    const secret = token()
+    db.prepare('DELETE FROM sessions WHERE id=? OR expires<=?').run(req.sid,Date.now())
+    db.prepare('INSERT INTO sessions VALUES (?,?,1)').run(adminId(secret),Date.now()+sessionTime)
+    remember(req,res,secret)
     res.sendStatus(204)
   })
   api.use('/admin',(req,res,next)=>req.admin ? next() : res.sendStatus(401))
@@ -159,7 +174,7 @@ export function createApi() {
     res.sendStatus(204)
   })
   api.get('/admin/review',(req,res)=>{
-    const rows = db.prepare('SELECT id,song,status,created,track IS NOT NULL AS processed FROM submissions ORDER BY id DESC LIMIT 500').all()
+    const rows = db.prepare("SELECT id,song,status,created,track IS NOT NULL AS processed FROM submissions ORDER BY status='rejected',id DESC LIMIT 1000").all()
     const stats = db.prepare("SELECT song, sum(action='start') starts, sum(action='finish') finishes, sum(action='preview') previews, count(distinct session) visitors FROM events GROUP BY song ORDER BY starts DESC LIMIT 100").all()
     res.json({rows:rows.map(r=>({...r,song:JSON.parse(String(r.song))})),stats,songs:songs()})
   })
@@ -171,7 +186,15 @@ export function createApi() {
   api.post('/admin/status',(req,res)=>{
     const {id,status}=req.body
     if (!Number.isInteger(id) || !['new','accepted','rejected'].includes(status)) return res.sendStatus(400)
-    db.prepare('UPDATE submissions SET status=? WHERE id=?').run(status,id)
+    if (status!=='rejected' && db.prepare(`SELECT id FROM submissions WHERE id=? AND status='rejected'
+      AND (SELECT count(*) FROM submissions WHERE status!='rejected')>=500`).get(id)) {
+      return res.status(507).json({error:'Сначала освободи место в очереди заявок.'})
+    }
+    db.prepare("UPDATE submissions SET status=?, track=CASE WHEN ?='rejected' THEN NULL ELSE track END WHERE id=?")
+      .run(status,status,id)
+    if (status==='rejected') {
+      db.exec("DELETE FROM submissions WHERE status='rejected' AND id NOT IN (SELECT id FROM submissions WHERE status='rejected' ORDER BY id DESC LIMIT 500)")
+    }
     res.sendStatus(204)
   })
   api.post('/admin/sources',(req,res)=>{

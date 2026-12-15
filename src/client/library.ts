@@ -1,4 +1,5 @@
 import type { Song, Track } from '../types'
+import { validTrack } from '../track'
 import { get, set, del } from 'idb-keyval'
 import presets from '../../songs.json'
 import { difficulty } from './difficulty'
@@ -113,15 +114,7 @@ export async function addSong(form: HTMLFormElement) {
     try { data = JSON.parse(await file.text()) } catch { throw Error('Нужен JSON с движениями') }
     meta = data.song || {}
     track = data.track || data
-    if (!track || !Number.isFinite(track.fps) || track.fps<1 || track.fps>60 || !Array.isArray(track.frames)
-      || !track.frames.length || track.frames.length>72000) throw Error('Проверь fps и frames в JSON')
-    const validPose = (pose: unknown) => Array.isArray(pose) && pose.length === 12 &&
-      pose.every(p=>Array.isArray(p) && p.length===3 && p.every(Number.isFinite))
-    if (track.frames.some(p=>p!==null && !validPose(p)) || !track.frames.some(Boolean) ||
-      (track.extras && (!Array.isArray(track.extras) || track.extras.length !== track.frames.length ||
-      track.extras.some(row=>!Array.isArray(row)||row.length>5||!row.every(validPose))))) {
-      throw Error('Нужны кадры с координатами 12 суставов')
-    }
+    if (!validTrack(track)) throw Error('Проверь частоту кадров и координаты 12 суставов. Нужна хотя бы одна распознанная поза.')
   }
   const linkID = providerID(String(fields.get('youtube')||''),'youtube')
   if (linkID && meta.youtube && linkID !== meta.youtube)

@@ -23,7 +23,7 @@ build:
 start:
 	npm start
 process:
-	uv run --python 3.12 --with mediapipe==0.10.21 python scripts/ingest.py $(if $(VIDEO),"$(VIDEO)") $(ARGS)
+	@uv run --python 3.12 --with mediapipe==0.10.21 python scripts/ingest.py $(if $(VIDEO),"$(VIDEO)") $(ARGS)
 prepare-video:
 	python3 scripts/video.py "$(TRACK)" "$(VIDEO)"
 deploy-track:

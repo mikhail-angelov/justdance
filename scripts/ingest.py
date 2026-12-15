@@ -42,7 +42,10 @@ for video in videos:
     rutube_match = re.search(r"\[([a-fA-F0-9]{32})\]", video.stem)
     ru = rutube_match[1].lower() if rutube_match else ""
     if args.rutube:
-        ru = urlparse(args.rutube).path.rstrip("/").split("/")[-1].lower()
+        link = urlparse(args.rutube)
+        if "/private/" in link.path or "p" in parse_qs(link.query, keep_blank_values=True):
+            parser.error("Приватную ссылку Rutube добавь через админку. Для обработки укажи ID видео без ключа.")
+        ru = link.path.rstrip("/").split("/")[-1].lower()
     if not (yt or ru) or (yt and not re.fullmatch(r"[\w-]{11}",yt,re.ASCII)) or (ru and not re.fullmatch("[0-9a-f]{32}",ru)):
         parser.error(f"{video.name}: нужен ID в квадратных скобках, --youtube или --rutube")
     name = args.id or ("yt-"+yt if yt else "ru-"+ru)
