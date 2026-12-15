@@ -1,0 +1,9 @@
+export type Song = {
+  id: string, title: string, artist: string, youtube?: string, rutube?: string, rutubeKey?: string,
+  start: number, rutubeStart?: number, duration: number, original?: boolean, base?: string, local?: string, video?: string,
+  level: number, personal?: boolean, freestyle?: boolean, pending?: boolean
+}
+
+type Point = [number, number, number]
+export type Pose = Point[]
+export type Track = { fps: number, frames: (Pose | null)[], extras?: Pose[][] }

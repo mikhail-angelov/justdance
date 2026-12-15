@@ -1,0 +1,13 @@
+node_modules/
+dist/
+.DS_Store
+public/*.mp4
+public/*.task
+local/
+
+inbox/
+outbox/
+.env
+*.sqlite*
+__pycache__/
+public/dancer.png

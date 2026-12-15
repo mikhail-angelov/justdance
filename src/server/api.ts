@@ -1,0 +1,188 @@
+import express, { type Request, type Response, type NextFunction } from 'express'
+import type { Song, Track } from '../types.ts'
+import { rateLimit } from 'express-rate-limit'
+import { DatabaseSync } from 'node:sqlite'
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+
+declare module 'express-serve-static-core' {
+  interface Request {
+    sid: string
+    admin: boolean
+  }
+}
+
+const token = () => randomBytes(32).toString('base64url')
+const digest = (value: string) => createHash('sha256').update(value).digest()
+const safeId = /^[a-zA-Z0-9_-]{1,90}$/
+const json = <T>(path: string): T => JSON.parse(readFileSync(path, 'utf8'))
+const limit = (max: number, minutes: number) => rateLimit({ windowMs: minutes*60000, limit: max, legacyHeaders: false,
+  message: {error:'Слишком много запросов. Попробуй позже.'} })
+
+function validSources(s: Pick<Song,'youtube'|'rutube'|'rutubeKey'>) {
+  return (s.youtube || s.rutube) &&
+    (!s.youtube || typeof s.youtube === 'string' && /^[A-Za-z0-9_-]{11}$/.test(s.youtube)) &&
+    (!s.rutube || typeof s.rutube === 'string' && /^[a-f0-9]{32}$/.test(s.rutube)) &&
+    (!s.rutubeKey || s.rutube && typeof s.rutubeKey === 'string' && /^[\w-]{1,256}$/.test(s.rutubeKey))
+}
+
+function validTrack(track: Track) {
+  const pose = (p: unknown) => Array.isArray(p) && p.length === 12 &&
+    p.every(point => Array.isArray(point) && point.length === 3 && point.every(Number.isFinite))
+  return track && Number.isFinite(track.fps) && track.fps >= 1 && track.fps <= 60 &&
+    Array.isArray(track.frames) && track.frames.length > 0 && track.frames.length <= 72000 &&
+    track.frames.every(p => p === null || pose(p)) &&
+    (!track.extras || Array.isArray(track.extras) && track.extras.length === track.frames.length &&
+      track.extras.every(row => Array.isArray(row) && row.length <= 5 && row.every(pose)))
+}
+
+export function createApi() {
+  const app = express()
+  const root = process.env.MOVE_DATA || join(homedir(), '.local/share/move-party')
+  const library = join(root, 'library')
+  const videos = join(root, 'videos')
+  mkdirSync(library, {recursive:true, mode:0o700})
+  mkdirSync(videos, {recursive:true, mode:0o700})
+  let password = process.env.ADMIN_PASSWORD
+  if (password === undefined && process.env.NODE_ENV !== 'production') {
+    const file = join(root, 'admin-password')
+    if (!existsSync(file)) writeFileSync(file, token()+'\n', {mode:0o600, flag:'wx'})
+    password = readFileSync(file,'utf8').trim()
+  }
+  if (!password || password.length < 16) throw Error('Admin password must contain at least 16 characters')
+  const db = new DatabaseSync(join(root, 'move.sqlite'))
+  db.exec(`PRAGMA journal_mode=WAL;
+    CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, expires INTEGER NOT NULL, admin INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS submissions (id INTEGER PRIMARY KEY, session TEXT, created TEXT DEFAULT CURRENT_TIMESTAMP,
+      song TEXT NOT NULL, track TEXT, status TEXT DEFAULT 'new');
+    CREATE TABLE IF NOT EXISTS events (song TEXT, session TEXT, action TEXT, created TEXT DEFAULT CURRENT_TIMESTAMP);
+    CREATE INDEX IF NOT EXISTS song_events ON events(song,action);
+    CREATE TABLE IF NOT EXISTS sources (id TEXT PRIMARY KEY, data TEXT NOT NULL);`)
+
+  function songs() {
+    const all = new Map(json<Song[]>('songs.json').map(s => {
+      const file = (s.original ? s.youtube : s.id) + '.mp4'
+      if (existsSync(join('local',file))) s.local = '/local/' + file
+      return [s.id,s]
+    }))
+    for (const id of readdirSync(library)) {
+      if (!safeId.test(id)) continue
+      const dir = join(library,id)
+      if (!existsSync(join(dir,'song.json')) || !existsSync(join(dir,'track.json'))) continue
+      const song = json<Song>(join(dir,'song.json'))
+      if (song.id === id && validSources(song)) all.set(id,{...song,base:'/library/'+id})
+    }
+    for (const {id,data} of db.prepare('SELECT * FROM sources').all()) {
+      const song = all.get(String(id))
+      if (song) Object.assign(song, JSON.parse(String(data)))
+    }
+    for (const song of all.values()) {
+      if (existsSync(join(videos,song.id+'.mp4'))) {
+        song.video = '/videos/'+song.id+'.mp4'
+        delete song.local
+      }
+    }
+    return [...all.values()]
+  }
+
+  app.use('/library', express.static(library, {index:false, fallthrough:false}))
+  app.use('/videos', express.static(videos, {index:false, fallthrough:false}))
+  const api = express.Router()
+  app.use('/api',api)
+  api.get('/health', (req,res)=>{
+    db.prepare('SELECT 1').get()
+    res.sendStatus(204)
+  })
+  if (process.env.BEHIND_PROXY === '1') app.set('trust proxy',1)
+  const sessionTime = 365*86400000
+  function remember(req: Request,res: Response,secret: string) {
+    res.cookie('move_sid', secret, {httpOnly:true,secure:req.secure,sameSite:'lax',maxAge:sessionTime})
+  }
+  function newSession(req: Request,res: Response,admin: boolean) {
+    const secret = token()
+    req.sid = digest(secret).toString('hex')
+    req.admin = admin
+    db.prepare('INSERT INTO sessions VALUES (?,?,?)').run(req.sid,Date.now()+sessionTime,Number(admin))
+    remember(req,res,secret)
+  }
+  api.use((req,res,next)=>{
+    res.set('Cache-Control','no-store')
+    if (req.method !== 'GET' && (!req.is('application/json') || (req.headers.origin &&
+        req.headers.origin !== req.protocol+'://'+req.headers.host))) return res.sendStatus(403)
+    const cookie = req.headers.cookie?.match(/(?:^|; *)move_sid=([a-zA-Z0-9_-]{43})(?:;|$)/)?.[1]
+    req.sid = digest(cookie || '').toString('hex')
+    const row = db.prepare('SELECT admin,expires FROM sessions WHERE id=? AND expires>?').get(req.sid,Date.now())
+    if (row) {
+      req.admin = !!row.admin
+      if (cookie && Number(row.expires)-Date.now() < sessionTime/2) {
+        db.prepare('UPDATE sessions SET expires=? WHERE id=?').run(Date.now()+sessionTime,req.sid)
+        remember(req,res,cookie)
+      }
+    } else newSession(req,res,false)
+    next()
+  })
+  api.get('/catalog',(req,res)=>{
+    const popular = db.prepare("SELECT song,count(*) AS total FROM events WHERE action='start' GROUP BY song").all()
+    res.json({songs:songs(), popularity:Object.fromEntries(popular.map(r=>[r.song,r.total])),admin:req.admin})
+  })
+  api.post('/events',limit(150,5),express.json({limit:'1kb'}),(req,res)=>{
+    const {id, action} = req.body
+    if (typeof id !== 'string' || !safeId.test(id) || !['start','finish','preview'].includes(action)) return res.sendStatus(400)
+    db.prepare('INSERT INTO events(song,session,action) VALUES (?,?,?)').run(id,req.sid,action)
+    res.sendStatus(204)
+  })
+  api.post('/submissions',limit(20,30),express.json({limit:'8mb'}),(req,res)=>{
+    const {song,track} = req.body
+    if (!song || !validSources(song) || typeof song.title !== 'string' || !song.title.trim() ||
+        JSON.stringify(song).length>1500 || (track != null && !validTrack(track))) {
+      return res.status(400).json({error:'Проверь ссылку, название и файл движений.'})
+    }
+    db.prepare('INSERT INTO submissions(session,song,track) VALUES (?,?,?)')
+      .run(req.sid,JSON.stringify(song),track ? JSON.stringify(track) : null)
+    res.sendStatus(201)
+  })
+  api.use('/admin',express.json({limit:'4kb'}))
+  api.post('/admin/login',limit(8,15),(req,res)=>{
+    if (typeof req.body.password !== 'string' || !timingSafeEqual(digest(req.body.password),digest(password))) {
+      return res.status(401).json({error:'Неверный пароль'})
+    }
+    db.prepare('DELETE FROM sessions WHERE id=? OR expires<?').run(req.sid,Date.now())
+    newSession(req,res,true)
+    res.sendStatus(204)
+  })
+  api.use('/admin',(req,res,next)=>req.admin ? next() : res.sendStatus(401))
+  api.post('/admin/logout',(req,res)=>{
+    db.prepare('DELETE FROM sessions WHERE id=?').run(req.sid)
+    res.clearCookie('move_sid')
+    res.sendStatus(204)
+  })
+  api.get('/admin/review',(req,res)=>{
+    const rows = db.prepare('SELECT id,song,status,created,track IS NOT NULL AS processed FROM submissions ORDER BY id DESC LIMIT 500').all()
+    const stats = db.prepare("SELECT song, sum(action='start') starts, sum(action='finish') finishes, sum(action='preview') previews, count(distinct session) visitors FROM events GROUP BY song ORDER BY starts DESC LIMIT 100").all()
+    res.json({rows:rows.map(r=>({...r,song:JSON.parse(String(r.song))})),stats,songs:songs()})
+  })
+  api.get('/admin/file/:id',(req,res)=>{
+    const data=db.prepare('SELECT song,track FROM submissions WHERE id=?').get(Number(req.params.id))
+    if (!data) return res.sendStatus(404)
+    res.attachment('move-'+Number(req.params.id)+'.json').json({song:JSON.parse(String(data.song)),track:JSON.parse(String(data.track))})
+  })
+  api.post('/admin/status',(req,res)=>{
+    const {id,status}=req.body
+    if (!Number.isInteger(id) || !['new','accepted','rejected'].includes(status)) return res.sendStatus(400)
+    db.prepare('UPDATE submissions SET status=? WHERE id=?').run(status,id)
+    res.sendStatus(204)
+  })
+  api.post('/admin/sources',(req,res)=>{
+    const {id,youtube,rutube,rutubeKey,start,rutubeStart}=req.body
+    if (!songs().some(s=>s.id===id) || !validSources(req.body) ||
+        ![start,rutubeStart].every(n=>Number.isFinite(n) && n>=0 && n<=86400)) return res.sendStatus(400)
+    db.prepare('INSERT OR REPLACE INTO sources VALUES (?,?)').run(id,JSON.stringify({youtube,rutube,rutubeKey,start,rutubeStart}))
+    res.sendStatus(204)
+  })
+  api.use((req,res)=>res.sendStatus(404))
+  api.use((error: {status?: number},_req: Request,res: Response,_next: NextFunction)=>
+    res.status(error.status || 500).json({error:'Не удалось обработать запрос'}))
+  return app
+}

@@ -1,0 +1,8 @@
+*
+!vite.config.ts
+!src/
+!*.json
+!index.html
+!public/
+public/dancer.png
+public/*.mp4

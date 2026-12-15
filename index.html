@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#ff6029">
+  <title>MOVE! — Выбери трек</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%23ceff32'/><path d='M28 5 10 38h17l-5 22 32-37H36L46 5Z'/></svg>">
+  <script type="module" src="/src/client/main.ts"></script>
+</head>
+<body>
+  <main id="home">
+    <header>
+      <div class="logo"><svg viewBox="0 0 54 54"><path d="M1 22h7v13H1zm10-9h7v30h-7zM21 2h7v50h-7zm10 13h7v25h-7zm10 6h7v13h-7z"/></svg>MOVE!</div>
+      <button id="sound" role="switch" aria-checked="true" aria-label="Звук превью" title="Наведи на трек, чтобы послушать фрагмент">
+        <i data-lucide="volume-2"></i><i data-lucide="volume-x"></i><span>Звук превью</span>
+      </button>
+      <nav>
+        <button id="menu-debug" aria-pressed="false" aria-label="Отладка" title="Отладка (D)"><i data-lucide="scan-line"></i><span>Отладка</span></button>
+        <button id="ranking" aria-label="Рекорды"><i data-lucide="trophy"></i><span>Рекорды</span></button>
+        <button id="help" aria-label="Как играть"><i data-lucide="circle-help"></i><span>Как играть</span></button>
+        <button class="full round" title="На весь экран"><i data-lucide="maximize"></i></button>
+      </nav>
+    </header>
+    <section class="library">
+      <div class="picker">
+        <h1>Выбери трек <svg class="smile" viewBox="0 0 100 100">
+          <circle cx="50" cy="50" r="47" fill="#d2ff3f" stroke="currentColor" stroke-width="4"/>
+          <g fill="currentColor"><ellipse cx="36" cy="36" rx="5" ry="13"/><ellipse cx="62" cy="36" rx="5" ry="13"/></g>
+          <path d="M21 56C26 84 68 90 80 54M15 59l11-6m48-2 12 6" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round"/>
+        </svg></h1>
+        <div class="modes" role="group" aria-label="Режим игры">
+          <button aria-pressed="true" id="solo"><i data-lucide="user-round"></i>1 игрок</button>
+          <button aria-pressed="false" id="duo"><i data-lucide="users-round"></i>2 игрока</button>
+          <button aria-pressed="false" id="preview" title="Без камеры"><i data-lucide="circle-play"></i>Просмотр</button>
+        </div>
+      </div>
+      <div class="filters">
+        <select id="sort" aria-label="Сортировка">
+          <option value="all">Все треки</option>
+          <option value="popular">Популярные</option>
+          <option value="recent">Недавно запускал</option>
+          <option value="mine">Мои треки</option>
+        </select>
+        <select id="level" aria-label="Сложность">
+          <option value="">Любая сложность</option>
+          <option value="1">Легко</option><option value="2">Средне</option>
+          <option value="3">Сложно</option><option value="0">Фристайл</option>
+        </select>
+        <button id="fx" aria-pressed="true" aria-label="Звуки наград" title="Звуки наград"><i data-lucide="music-2"></i><span>Звуки наград</span></button>
+      </div>
+      <p id="library-note" role="status"></p>
+      <div id="songs"></div>
+    </section>
+    <button id="admin" title="Администратор" aria-label="Администратор"><i data-lucide="lock-keyhole"></i></button>
+  </main>
+  <section id="stage" hidden>
+    <canvas id="sparks" aria-hidden="true"></canvas>
+    <div id="playfield">
+      <div id="media">
+        <div id="online"></div>
+        <video id="clip" playsinline hidden></video>
+      </div>
+      <canvas id="reference" width="520" height="820" hidden aria-label="Скелеты танцоров в ролике"></canvas>
+      <canvas id="feed" hidden aria-label="Игроки и их движения"></canvas>
+      <div class="hud">
+        <div id="meters"></div>
+        <div class="tools">
+          <div id="source" role="group" aria-label="Источник видео" hidden>
+            <span>Источник</span>
+            <button>Сервер</button>
+            <button>YouTube</button>
+            <button>Rutube</button>
+            <button>На устройстве</button>
+          </div>
+          <button id="debug" aria-pressed="false" aria-keyshortcuts="D" title="Отладка (D)"><i data-lucide="scan-line"></i>Отладка</button>
+          <button id="pause" class="round" title="Пауза (пробел)"><i data-lucide="pause"></i></button>
+          <button class="full round" title="На весь экран"><i data-lucide="maximize"></i></button>
+          <button class="round exit" title="В меню"><i data-lucide="x"></i></button>
+        </div>
+      </div>
+      <div id="timeline">
+        <span id="notice" role="status"></span>
+        <div id="bar"></div>
+      </div>
+      <div id="countdown" hidden></div>
+      <div id="break" hidden>
+        <h2>Пауза</h2>
+        <button id="resume" class="primary"><i data-lucide="play"></i>Продолжить</button>
+        <button class="exit">В меню</button>
+      </div>
+    </div>
+  </section>
+  <section id="setup" hidden>
+    <button class="round exit" title="В меню"><i data-lucide="x"></i></button>
+    <h2>Встаньте в кадр</h2>
+    <p id="status" role="status"></p>
+    <div id="monitor">
+      <video id="camera" autoplay muted playsinline></video>
+      <canvas></canvas>
+    </div>
+    <button class="primary" id="continue" disabled><i data-lucide="play"></i>Продолжить</button>
+    <label class="setup-debug"><input id="debug-mode" type="checkbox">Отладка (D)</label>
+    <p class="privacy">Видео с камеры остаётся на устройстве</p>
+  </section>
+  <dialog id="modal">
+    <button class="round" id="close" title="Закрыть"><i data-lucide="x"></i></button>
+    <h2></h2>
+    <div id="content"></div>
+    <button id="again" class="primary">Ещё раз</button>
+  </dialog>
+  <dialog id="editor">
+    <button class="round dismiss" title="Закрыть"><i data-lucide="x"></i></button>
+    <h2>Добавить трек</h2>
+    <form id="new-song">
+      <label>Название<input name="title" maxlength="70" placeholder="Мой танец"></label>
+      <label>YouTube<input type="url" name="youtube" placeholder="https://youtu.be/…"></label>
+      <label>Rutube<input type="url" name="rutube" placeholder="https://rutube.ru/video/…"></label>
+      <p>Достаточно одной ссылки. Если есть обе, добавь одну и ту же запись, чтобы игра могла переключиться.</p>
+      <label>Файл движений, если есть<input type="file" name="file" accept=".json,application/json"></label>
+      <p>Подойдёт готовый пакет MOVE! или JSON с движениями и ссылка. Без файла включится фристайл. В этом режиме очки дают за размах и непрерывность движений.</p>
+      <details><summary>Пропустить вступление</summary>
+        <label>Начало танца, сек.<input type="number" step="0.1" min="0" name="start" placeholder="0"></label>
+        <label>Начало на Rutube, сек.<input type="number" step="0.1" min="0" name="rutubeStart" placeholder="Как в основном видео"></label>
+      </details>
+      <p>Трек сохранится в этом браузере. Название, ссылки и файл движений получит администратор для проверки. Запись камеры не отправляется.</p>
+      <output></output>
+      <button class="primary">Добавить и отправить</button>
+    </form>
+  </dialog>
+  <dialog id="management">
+    <button class="round dismiss" title="Закрыть"><i data-lucide="x"></i></button>
+    <h2>Управление</h2>
+    <section id="admin-content"></section>
+  </dialog>
+  <template id="instructions">
+    <ol>
+      <li>Выбери количество игроков, нажми на трек и разреши доступ к камере. Когда все в кадре, отсчёт начнётся сам.</li>
+      <li>Достаточно попасть в кадр по пояс. Очки зависят от движений плеч и рук. Если отсчёт не начался, нажми «Продолжить». Вдвоём оставайтесь каждый на своей половине экрана.</li>
+      <li>Повторяй движения как в зеркале. Если в ролике несколько танцоров, засчитывается лучшее совпадение с любым из них. В одиночку собирай до пяти звёзд. Каждая звезда — 15% от максимума за песню.</li>
+      <li>В дуэте «Левый» и «Правый» получают до 100 очков каждые полсекунды. От 66% начинается серия. Побеждает игрок с наибольшим счётом.</li>
+    </ol>
+    <p>Сложность зависит от скорости движений рук в эталоне. Во фристайле набирай очки за активность и размах рук. Ссылки можно добавить первой плиткой.</p>
+    <p>Пробел ставит танец на паузу. Кнопка «Отладка» или клавиша D показывает скелеты танцоров слева и камеру справа. Источник можно переключить кнопкой рядом с «Отладка». В режиме «Просмотр» доступен только эталон, камера и подсчёт очков отключены.</p>
+  </template>
+</body>
+</html>

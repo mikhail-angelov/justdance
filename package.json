@@ -1,0 +1,30 @@
+{
+  "name": "move-party",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host 127.0.0.1",
+    "start": "node src/server/index.ts"
+  },
+  "dependencies": {
+    "@fontsource-variable/golos-text": "^5.3.1",
+    "@fontsource/anton": "^5.3.1",
+    "@mediapipe/tasks-vision": "^0.10.35",
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.6",
+    "idb-keyval": "^6.3.0",
+    "lucide": "^1.91.0"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/node": "^26.6.12",
+    "@types/youtube": "^0.3.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.3"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}
