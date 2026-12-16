@@ -177,6 +177,10 @@ export function catalog(launch: (song: Song) => void) {
   window.addEventListener('blur',stopSample)
   document.addEventListener('click',restorePreviewSound)
   document.addEventListener('keydown',restorePreviewSound)
-  window.addEventListener('catalogchange',()=>refresh().then(renderCatalog))
-  refresh().then(renderCatalog)
+  async function reload() {
+    note.textContent = await refresh()
+    renderCatalog()
+  }
+  window.addEventListener('catalogchange',reload)
+  void reload()
 }

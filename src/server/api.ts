@@ -4,7 +4,7 @@ import { validTrack } from '../track.ts'
 import { rateLimit } from 'express-rate-limit'
 import { DatabaseSync } from 'node:sqlite'
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
@@ -60,6 +60,8 @@ export function createApi() {
     CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, expires INTEGER NOT NULL, admin INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS submissions (id INTEGER PRIMARY KEY, session TEXT, created TEXT DEFAULT CURRENT_TIMESTAMP,
       song TEXT NOT NULL, track TEXT, status TEXT DEFAULT 'new');
+    CREATE TABLE IF NOT EXISTS support (id INTEGER PRIMARY KEY AUTOINCREMENT, created TEXT DEFAULT CURRENT_TIMESTAMP,
+      email TEXT NOT NULL, message TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS events (song TEXT, session TEXT, action TEXT, created TEXT DEFAULT CURRENT_TIMESTAMP);
     CREATE INDEX IF NOT EXISTS song_events ON events(song,action);
     CREATE TABLE IF NOT EXISTS sources (id TEXT PRIMARY KEY, data TEXT NOT NULL);`)
@@ -83,9 +85,10 @@ export function createApi() {
       if (song) Object.assign(song, JSON.parse(String(data)))
     }
     for (const song of all.values()) {
-      if (existsSync(join(videos,song.id+'.mp4'))) {
+      const file = join(videos,song.id+'.mp4')
+      if (existsSync(file)) {
         song.video = '/videos/'+song.id+'.mp4'
-        delete song.local
+        if (song.local && realpathSync(file) === realpathSync('.'+song.local)) delete song.local
       }
     }
     return [...all.values()]
@@ -156,6 +159,21 @@ export function createApi() {
     db.prepare('INSERT INTO submissions(session,song,track) VALUES (?,?,?)').run(req.sid,metadata,motion)
     res.sendStatus(201)
   })
+  api.post('/support',limit(5,15),express.json({limit:'16kb'}),(req,res)=>{
+    const email = typeof req.body?.email === 'string' ? req.body.email.trim() : ''
+    const message = typeof req.body?.message === 'string' ? req.body.message.trim() : ''
+    if (email.length>254 || !/^[^\s@<>]+@[^\s@<>.]+(?:\.[^\s@<>.]+)+$/.test(email)) {
+      return res.status(400).json({error:'Проверь адрес электронной почты.'})
+    }
+    if (!message || message.length>2000 || message.includes('\0')) {
+      return res.status(400).json({error:'Напиши сообщение до 2000 символов.'})
+    }
+    if (Number(db.prepare('SELECT count(*) AS total FROM support').get()!.total)>=500) {
+      return res.status(507).json({error:'Входящие заполнены. Попробуй позже.'})
+    }
+    db.prepare('INSERT INTO support(email,message) VALUES (?,?)').run(email,message)
+    res.sendStatus(201)
+  })
   api.use('/admin',express.json({limit:'4kb'}))
   api.post('/admin/login',limit(8,15),(req,res)=>{
     if (typeof req.body.password !== 'string' || !timingSafeEqual(digest(req.body.password),digest(password))) {
@@ -176,7 +194,14 @@ export function createApi() {
   api.get('/admin/review',(req,res)=>{
     const rows = db.prepare("SELECT id,song,status,created,track IS NOT NULL AS processed FROM submissions ORDER BY status='rejected',id DESC LIMIT 1000").all()
     const stats = db.prepare("SELECT song, sum(action='start') starts, sum(action='finish') finishes, sum(action='preview') previews, count(distinct session) visitors FROM events GROUP BY song ORDER BY starts DESC LIMIT 100").all()
-    res.json({rows:rows.map(r=>({...r,song:JSON.parse(String(r.song))})),stats,songs:songs()})
+    const messages = db.prepare('SELECT id,created,email,message FROM support ORDER BY id DESC').all()
+    res.json({rows:rows.map(r=>({...r,song:JSON.parse(String(r.song))})),stats,songs:songs(),messages})
+  })
+  api.post('/admin/support/delete',(req,res)=>{
+    const id = req.body?.id
+    if (!Number.isSafeInteger(id)) return res.sendStatus(400)
+    db.prepare('DELETE FROM support WHERE id=?').run(id)
+    res.sendStatus(204)
   })
   api.get('/admin/file/:id',(req,res)=>{
     const data=db.prepare('SELECT song,track FROM submissions WHERE id=?').get(Number(req.params.id))

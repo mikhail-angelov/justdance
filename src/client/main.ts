@@ -2,10 +2,10 @@ import type { Song, Pose, Track } from '../types'
 import '@fontsource/anton/latin-400.css'
 import '@fontsource-variable/golos-text'
 import './style.css'
-import { createIcons, Music2, LockKeyhole, ScanLine, Trophy, CircleHelp, Maximize, Volume2, VolumeX, UserRound, UsersRound, Play, CirclePlay, Pause, X } from 'lucide'
+import { createIcons, Music2, LockKeyhole, ScanLine, Trophy, CircleHelp, MessageCircle, Maximize, Volume2, VolumeX, UserRound, UsersRound, Play, CirclePlay, Pause, X } from 'lucide'
 import { playback } from './playback'
 import { catalog, renderCatalog, stopSample } from './catalog'
-import { songs, loadTrack, event, read } from './library'
+import { songs, loadTrack, event, read, post } from './library'
 import { unlockSound, celebrate, stopEffects } from './effects'
 import './admin'
 import { drawCamera, drawSkeletons } from './poses'
@@ -61,11 +61,12 @@ el('#solo').onclick = () => mode(1)
 el('#duo').onclick = () => mode(2)
 el('#preview').onclick = () => mode(0)
 catalog(selectSong)
-createIcons({ icons: { Music2, LockKeyhole, ScanLine, Trophy, CircleHelp, Maximize, Volume2, VolumeX, UserRound, UsersRound, Play, CirclePlay, Pause, X } })
+createIcons({ icons: { Music2, LockKeyhole, ScanLine, Trophy, CircleHelp, MessageCircle, Maximize, Volume2, VolumeX, UserRound, UsersRound, Play, CirclePlay, Pause, X } })
 document.querySelectorAll<HTMLButtonElement>('.full').forEach(button => {
   button.onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()
 })
 
+el('#again').after(el('header .sponsor').cloneNode(true))
 function show(title: string, results = false) {
   stopSample()
   el('#modal h2').textContent = title
@@ -76,6 +77,36 @@ function show(title: string, results = false) {
 el('#help').onclick = () => {
   show('Как играть')
   content.append(el<HTMLTemplateElement>('#instructions').content.cloneNode(true))
+}
+const support = el<HTMLDialogElement>('#support-dialog')
+const supportForm = support.querySelector('form')!
+const sent = el('#support-dialog [role=status]')
+el('#support').onclick = () => {
+  stopSample()
+  sent.hidden = true
+  supportForm.hidden = false
+  support.showModal()
+}
+supportForm.onsubmit = async e => {
+  e.preventDefault()
+  if (supportForm.inert) return
+  const output = supportForm.querySelector('output')!
+  const submit = supportForm.querySelector('button')!
+  output.textContent = ''
+  supportForm.inert = true
+  submit.textContent = 'Отправляем…'
+  try {
+    await post('support',Object.fromEntries(new FormData(supportForm)))
+    supportForm.reset()
+    supportForm.hidden = true
+    sent.hidden = false
+    support.querySelector('button')!.focus()
+  } catch (error) {
+    output.textContent = error instanceof TypeError ? 'Нет связи с сервером. Попробуй ещё раз.' : (error as Error).message
+  } finally {
+    supportForm.inert = false
+    submit.textContent = 'Отправить'
+  }
 }
 el('#close').onclick = () => dialog.close()
 dialog.onclick = e => { if (e.target === dialog) dialog.close() }
@@ -447,7 +478,7 @@ async function selectSong(song: Song) {
     debugButton.disabled = false
     syncDebug()
   } catch {
-    if (id === generation) problem('Не удалось загрузить движения для этого ролика.')
+    if (id === generation) el('#track-warning').textContent = 'Движения не загрузились. Просмотр доступен без эталона.'
   }
 }
 
@@ -462,6 +493,7 @@ function begin(scored: boolean) {
   pause.hidden = true
   debugButton.disabled = false
   el('#source').hidden = true
+  el('#track-warning').textContent = ''
   el('#pause').hidden = !scored
   countdown.hidden = !scored
   meters.replaceChildren()

@@ -13,6 +13,7 @@ const button = (text: string, click: () => void) => {
 }
 type Submission = { id:number, processed:boolean, song:Song, status:string, created:string }
 type Stat = { song:string, starts:number, finishes:number, previews:number, visitors:number }
+type SupportMessage = { id:number, created:string, email:string, message:string }
 function login() {
   content.innerHTML = '<form><label>Пароль<input required type="password" autocomplete="current-password"></label><output></output><button class="primary">Войти</button></form>'
   const input = content.querySelector('input')!
@@ -26,12 +27,41 @@ function login() {
   }
 }
 
+function inbox(messages: SupportMessage[]) {
+  const list = document.createElement('details')
+  const heading = document.createElement('summary')
+  list.append(heading)
+  let count = messages.length
+  heading.textContent = 'Поддержка · '+count
+  for (const item of messages) {
+    const box = document.createElement('section')
+    box.className = 'submission'
+    const address = document.createElement('b')
+    address.textContent = item.email
+    const date = document.createElement('small')
+    date.textContent = item.created+' UTC'
+    const message = document.createElement('p')
+    message.textContent = item.message
+    box.append(address,date,message,button('Удалить',async()=>{
+      if (!confirm('Удалить обращение и email без возможности восстановления?')) return
+      try {
+        await post('admin/support/delete',{id:item.id})
+        box.remove()
+        heading.textContent = 'Поддержка · '+(--count)
+      } catch (error) { alert((error as Error).message) }
+    }))
+    list.append(box)
+  }
+  return list
+}
+
 async function review() {
   const response = await fetch('/api/admin/review')
   if (response.status === 401) return login()
   if (!response.ok) throw Error('Нет доступа к серверу')
-  const {rows,stats,songs}:{rows:Submission[],stats:Stat[],songs:Song[]} = await response.json()
+  const {rows,stats,songs,messages}:{rows:Submission[],stats:Stat[],songs:Song[],messages:SupportMessage[]} = await response.json()
   content.innerHTML = '<h3>Заявки</h3>'
+  content.prepend(inbox(messages))
   if (!rows.length) content.append('Новых заявок пока нет.')
   for (const row of rows) {
     const box = document.createElement('section')

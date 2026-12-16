@@ -4,7 +4,20 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#ff6029">
-  <title>MOVE! — Выбери трек</title>
+  <title>MOVE! — танцевальная игра с камерой для одного или двоих</title>
+  <meta name="description" content="Танцуй один или с друзьями прямо в браузере. Выбирай трек, повторяй движения и собирай звёзды. Для игры нужна только веб-камера.">
+  <link rel="canonical" href="https://justdance.bconf.com/">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="ru_RU">
+  <meta property="og:site_name" content="MOVE!">
+  <meta property="og:url" content="https://justdance.bconf.com/">
+  <meta property="og:title" content="MOVE! — танцевальная игра для вечеринки">
+  <meta property="og:description" content="Выбери трек и повторяй движения перед камерой. Играй один или устрой танцевальный батл на двоих прямо в браузере.">
+  <meta property="og:image" content="https://justdance.bconf.com/move-preview.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="MOVE! — танцевальная игра для одного или двоих">
+  <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%23ceff32'/><path d='M28 5 10 38h17l-5 22 32-37H36L46 5Z'/></svg>">
   <script type="module" src="/src/client/main.ts"></script>
 </head>
@@ -12,6 +25,11 @@
   <main id="home">
     <header>
       <div class="logo"><svg viewBox="0 0 54 54"><path d="M1 22h7v13H1zm10-9h7v30h-7zM21 2h7v50h-7zm10 13h7v25h-7zm10 6h7v13h-7z"/></svg>MOVE!</div>
+      <a class="sponsor" href="https://www.youtube.com/@codebrickschannel" target="_blank" rel="noopener noreferrer"
+        aria-label="Спонсор игры Code Bricks — открыть YouTube-канал в новой вкладке" title="Code Bricks на YouTube">
+        <img src="/codebricks.svg" alt="" width="40" height="40">
+        <span>Спонсор игры<strong>Code Bricks ↗</strong></span>
+      </a>
       <button id="sound" role="switch" aria-checked="true" aria-label="Звук превью" title="Наведи на трек, чтобы послушать фрагмент">
         <i data-lucide="volume-2"></i><i data-lucide="volume-x"></i><span>Звук превью</span>
       </button>
@@ -19,6 +37,7 @@
         <button id="menu-debug" aria-pressed="false" aria-label="Отладка" title="Отладка (D)"><i data-lucide="scan-line"></i><span>Отладка</span></button>
         <button id="ranking" aria-label="Рекорды"><i data-lucide="trophy"></i><span>Рекорды</span></button>
         <button id="help" aria-label="Как играть"><i data-lucide="circle-help"></i><span>Как играть</span></button>
+        <button id="support" aria-label="Поддержка" title="Поддержка" aria-haspopup="dialog"><i data-lucide="message-circle"></i><span>Поддержка</span></button>
         <button class="full round" title="На весь экран"><i data-lucide="maximize"></i></button>
       </nav>
     </header>
@@ -90,6 +109,11 @@
         </div>
       </div>
       <div id="timeline">
+        <details id="source-report" hidden>
+          <summary></summary>
+          <p></p>
+        </details>
+        <span id="track-warning" role="status"></span>
         <span id="notice" role="status"></span>
         <div id="bar"></div>
       </div>
@@ -126,9 +150,19 @@
     <button class="round dismiss" title="Закрыть"><i data-lucide="x"></i></button>
     <h2>Добавить трек</h2>
     <form id="new-song">
+      <aside class="playback-tip" id="playback-tip">
+        <strong>Проверь перед стартом</strong>
+        <p>В этом браузере войди в аккаунт на
+          <a href="https://www.youtube.com/" target="_blank" rel="noopener noreferrer">YouTube</a> или
+          <a href="https://rutube.ru/" target="_blank" rel="noopener noreferrer">Rutube</a> — там, откуда берёшь ролик.</p>
+        <p>Чтобы было меньше рекламы, проверь, включён ли
+          <a href="https://github.com/gorhill/uBlock" target="_blank" rel="noopener noreferrer">uBlock Origin</a>
+          (для Chrome — <a href="https://github.com/uBlockOrigin/uBOL-home" target="_blank" rel="noopener noreferrer">Lite</a>).
+          Если YouTube просит отключить блокировщик, добавь сайт в исключения.</p>
+      </aside>
       <label>Название<input name="title" maxlength="70" placeholder="Мой танец"></label>
-      <label>YouTube<input type="url" name="youtube" placeholder="https://youtu.be/…"></label>
-      <label>Rutube<input type="url" name="rutube" placeholder="https://rutube.ru/video/…"></label>
+      <label>YouTube<input type="url" name="youtube" placeholder="https://youtu.be/…" aria-describedby="playback-tip"></label>
+      <label>Rutube<input type="url" name="rutube" placeholder="https://rutube.ru/…" aria-describedby="playback-tip"></label>
       <p>Достаточно одной ссылки. Если есть обе, добавь одну и ту же запись, чтобы игра могла переключиться.</p>
       <label>Файл движений, если есть<input type="file" name="file" accept=".json,application/json"></label>
       <p>Подойдёт готовый пакет MOVE! или JSON с движениями и ссылка. Без файла включится фристайл. В этом режиме очки дают за размах и непрерывность движений.</p>
@@ -141,7 +175,19 @@
       <button class="primary">Добавить и отправить</button>
     </form>
   </dialog>
-  <dialog id="management">
+  <dialog id="support-dialog" aria-labelledby="support-title">
+    <button class="round dismiss" title="Закрыть"><i data-lucide="x"></i></button>
+    <h2 id="support-title">Поддержка</h2>
+    <form class="ym-hide-content">
+      <label>Email для ответа<input type="email" name="email" maxlength="254" required autocomplete="email" placeholder="name@example.com"></label>
+      <label>Сообщение<textarea name="message" rows="5" maxlength="2000" required placeholder="Расскажи о проблеме или предложи идею"></textarea></label>
+      <p>Администратор игры получит твой email и сообщение. Не отправляй пароли и коды доступа.</p>
+      <output></output>
+      <button class="primary">Отправить</button>
+    </form>
+    <p role="status" hidden>Спасибо! Сообщение отправлено администратору.</p>
+  </dialog>
+  <dialog id="management" class="ym-hide-content">
     <button class="round dismiss" title="Закрыть"><i data-lucide="x"></i></button>
     <h2>Управление</h2>
     <section id="admin-content"></section>

@@ -1,0 +1,7 @@
+User-agent: *
+Disallow: /api/
+Disallow: /library/
+Disallow: /videos/
+Disallow: /local/
+
+Sitemap: https://justdance.bconf.com/sitemap.xml

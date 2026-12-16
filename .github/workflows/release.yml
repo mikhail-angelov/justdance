@@ -30,8 +30,12 @@ jobs:
             type=ref,event=tag
             type=sha,prefix=
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        env:
+          ANALYTICS_HTML: ${{ secrets.ANALYTICS_HTML }}
         with:
           context: .
+          secret-envs: ANALYTICS_HTML=ANALYTICS_HTML
+          build-args: RELEASE_RUN=${{ github.run_id }}-${{ github.run_attempt }}
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}

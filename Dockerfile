@@ -1,9 +1,14 @@
+# syntax=docker/dockerfile:1
 FROM node:24-bookworm-slim AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
+
 COPY . .
-RUN npm run build && npm prune --omit=dev --no-audit --no-fund
+# BuildKit ignores secret changes when looking up cached layers.
+ARG RELEASE_RUN
+RUN --mount=type=secret,id=ANALYTICS_HTML,env=ANALYTICS_HTML \
+    npm run build && npm prune --omit=dev --no-audit --no-fund
 
 FROM node:24-bookworm-slim
 WORKDIR /app

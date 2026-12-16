@@ -5,7 +5,9 @@ import presets from '../../songs.json'
 import { difficulty } from './difficulty'
 import { verifySources } from './sources'
 
-export const songs: Song[] = [...presets]
+// Keep the predictable MP4 paths even when the catalog request fails.
+const bundled = presets.map(song=>({...song,video:'/videos/'+song.id+'.mp4'}))
+export const songs: Song[] = [...bundled]
 export const popularity: Record<string,number> = {}
 const localKey = 'move.mySongs'
 export function read<T>(key: string, fallback: T): T {
@@ -75,19 +77,25 @@ async function submit(song: Song) {
   localStorage.setItem(localKey,JSON.stringify(mine))
 }
 export async function refresh() {
-  let shared: Song[] = presets
+  let shared: Song[] = bundled
+  let issue = ''
   try {
-    const response = await fetch('/api/catalog')
-    if (response.ok) {
-      const data = await response.json()
-      shared = data.songs
-      Object.assign(popularity,data.popularity)
-    }
-  } catch { /* Bundled tracks remain playable. */ }
+    const response = await fetch('/api/catalog',{signal:AbortSignal.timeout(6000)})
+    if (!response.ok) throw Error('HTTP '+response.status)
+    const data = await response.json()
+    if (!Array.isArray(data.songs) || !data.songs.length) throw Error('пустой ответ')
+    shared = data.songs
+    Object.assign(popularity,data.popularity)
+  } catch (error) {
+    const cause = error instanceof TypeError ? 'ошибка сети' : error instanceof SyntaxError ? 'неверный ответ' :
+      error instanceof DOMException ? 'истекло время ожидания' : (error as Error).message
+    issue = 'Каталог не загрузился ('+cause+'). Показываем встроенные треки. Сначала попробуем MP4 с сервера.'
+  }
   for (const song of mine.filter(s=>s.pending)) void submit(song).catch(()=>{})
   const personal = mine.filter(m=>!shared.some(s=>
     s.id===m.id || (m.youtube && m.youtube===s.youtube) || (m.rutube && m.rutube===s.rutube)))
   songs.splice(0,songs.length,...personal,...shared)
+  return issue
 }
 
 export async function loadTrack(song: Song): Promise<Track | null> {

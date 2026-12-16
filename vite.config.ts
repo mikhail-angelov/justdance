@@ -18,5 +18,15 @@ export default defineConfig({
     'import.meta.env.VITE_WASM_VERSION': JSON.stringify(version(new URL(import.meta.resolve('@mediapipe/tasks-vision/vision_wasm_module_internal.wasm')))),
   },
   worker: { format: 'es' },
-  plugins: [{ name: 'move-api', configureServer: mount, configurePreviewServer: mount }],
+  plugins: [
+    { name: 'move-api', configureServer: mount, configurePreviewServer: mount },
+    {
+      name: 'analytics-html',
+      apply: 'build',
+      transformIndexHtml(html) {
+        const snippet = process.env.ANALYTICS_HTML?.trim()
+        return snippet ? html.replace('<body>', () => `<body>\n${snippet}`) : html
+      },
+    },
+  ],
 })
