@@ -70,12 +70,18 @@ function activity(pose: Pose, previous: Pose) {
 }
 
 // One award per half-second of the song, independent of camera frame rate.
+export function upperBodyVisible(pose: Pose) {
+  return pose[0][2] >= .4 && pose[1][2] >= .4 && Math.max(pose[2][2],pose[3][2]) >= .4
+}
+
 export class Score {
   points = 0
   combo = 0
   best = 0
   accuracy = 0
   feedback = ''
+  visibleSeconds = 0
+  private lastVisible: number | undefined
   private history: { time: number, pose: Pose }[] = []
   private sum = 0
   private energy = 0
@@ -94,7 +100,7 @@ export class Score {
       const match = this.samples ? this.sum/this.samples : 0
       this.accuracy = Math.round(100 * (track ? match : freestyle))
       this.earned = Math.round(100 * (track ? Math.max(match, .55*freestyle+.45*match) : freestyle))
-      this.feedback = !this.samples ? 'В кадр!' : this.accuracy >= 85 ? 'Идеально!' :
+      this.feedback = !this.samples ? '' : this.accuracy >= 85 ? 'Идеально!' :
         this.accuracy >= 66 ? 'Круто!' : this.accuracy >= 45 ? 'В ритме' : 'Почти!'
       this.combo = this.accuracy >= 66 ? this.combo + 1 : 0
       this.best = Math.max(this.best, this.combo)
@@ -102,7 +108,13 @@ export class Score {
       this.step = next
       this.energy = this.sum = this.samples = 0
     }
-    if (!pose) return
+    // Require both shoulders and at least one visible elbow. Ignore isolated detections.
+    if (!pose || !upperBodyVisible(pose)) {
+      this.lastVisible = undefined
+      return
+    }
+    if (this.lastVisible !== undefined) this.visibleSeconds += Math.min(.25,Math.max(0,time-this.lastVisible))
+    this.lastVisible = time
     while (this.history.length && this.history[0].time < time - .4) this.history.shift()
     const previous = this.history[0]
     this.history.push({ time, pose })

@@ -148,7 +148,7 @@ export function createApi(assets = 'public') {
   })
   api.post('/events',limit(150,5),express.json({limit:'1kb'}),(req,res)=>{
     const {id, action} = req.body
-    if (typeof id !== 'string' || !safeId.test(id) || !['start','finish','preview'].includes(action)) return res.sendStatus(400)
+    if (typeof id !== 'string' || !safeId.test(id) || !['start','finish','preview','interrupted','untracked','failed','exit','pagehide'].includes(action)) return res.sendStatus(400)
     const result = db.prepare('INSERT INTO events(song,session,action) VALUES (?,?,?)').run(id,req.sid,action)
     if (Number(result.lastInsertRowid) % 1000 === 0) {
       db.exec('DELETE FROM events WHERE rowid <= (SELECT rowid FROM events ORDER BY rowid DESC LIMIT 1 OFFSET 100000)')

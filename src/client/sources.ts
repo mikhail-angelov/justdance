@@ -50,6 +50,7 @@ export async function verifySources(form: HTMLFormElement, song: Sources, previo
   if (song.rutube && (song.rutube !== previous?.rutube || song.rutubeKey !== previous.rutubeKey ||
     song.rutubeStart !== previous.rutubeStart)) checks.push('Rutube')
 
+  let unavailableSource: {service:string, message:string} | undefined
   for (const service of checks) {
     if (!dialog.open) throw new DOMException('','AbortError')
     const youtube = service === 'YouTube'
@@ -67,7 +68,7 @@ export async function verifySources(form: HTMLFormElement, song: Sources, previo
         form.addEventListener('input',cancel,{signal})
         dialog.addEventListener('close',cancel,{signal})
         const fail = (message: string) => reject(Error(service+' — '+message+
-          (checks.length > 1 ? ' Можно убрать эту ссылку и оставить вторую.' : '')))
+          (previous && checks.length > 1 ? ' Можно убрать эту ссылку и оставить вторую.' : '')))
         const unavailable = () => fail('видео недоступно для просмотра в игре. Проверь ссылку или выбери другой ролик.')
         const timeout = () => fail('не удалось дождаться видео. Проверь подключение и повтори попытку.')
         const manual = () => { output.textContent = 'Нажми ▶ в плеере '+service+', чтобы проверить ролик.' }
@@ -139,6 +140,11 @@ export async function verifySources(form: HTMLFormElement, song: Sources, previo
           preview.append(frame)
         }
       })
+    } catch (error) {
+      // Only a new track can be saved with one of two submitted links.
+      if (previous || checks.length < 2 || !(error instanceof Error) || error.name==='AbortError') throw error
+      if (unavailableSource) throw Error(unavailableSource.message+' '+error.message)
+      unavailableSource = {service,message:error.message}
     } finally {
       controller.abort()
       clearTimeout(timer)
@@ -149,4 +155,5 @@ export async function verifySources(form: HTMLFormElement, song: Sources, previo
       output.textContent = ''
     }
   }
+  return unavailableSource?.service
 }

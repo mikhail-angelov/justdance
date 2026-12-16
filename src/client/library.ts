@@ -65,14 +65,14 @@ export function rutubeLink(song: Pick<Song,'rutube'|'rutubeKey'>) {
 }
 
 export async function post(url: string, body: unknown) {
-  const r = await fetch('/api/'+url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
+  const r = await fetch('/api/'+url,{method:'POST',keepalive:url==='events',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
   if (!r.ok) {
     const data = await r.json().catch(()=>({}))
     throw Error(data.error || 'Сервер недоступен')
   }
 }
-export function event(song: Song, action: 'start'|'preview'|'finish') {
-  if (action !== 'finish') {
+export function event(song: Song, action: 'start'|'preview'|'finish'|'interrupted'|'untracked'|'failed'|'exit'|'pagehide') {
+  if (action === 'start' || action === 'preview') {
     recent[song.id] = Date.now()
     try { localStorage.setItem('move.recent',JSON.stringify(recent)) } catch {}
   }
@@ -137,8 +137,31 @@ export async function loadTrack(song: Song): Promise<Track | null> {
   return track
 }
 
+function parseLink(raw: string) {
+  let url: URL
+  try { url = new URL(raw) } catch { throw Error('Вставь ссылку YouTube или Rutube с https://') }
+  if (/^(www\.)?rutube\.ru$/.test(url.hostname)) return parseRutube(raw)
+  return {youtube:providerID(raw,'youtube')}
+}
+
+export async function suggestTitle(raw: string, signal: AbortSignal) {
+  const link = parseLink(raw)
+  const known = songs.find(s=>'youtube' in link ? s.youtube===link.youtube : s.rutube===link.rutube)
+  if (known) return known.title
+  if ('rutubeKey' in link && link.rutubeKey) return
+  const url = 'youtube' in link
+    ? 'https://www.youtube.com/oembed?format=json&url='+encodeURIComponent('https://www.youtube.com/watch?v='+link.youtube)
+    : 'https://rutube.ru/api/video/'+link.rutube+'/'
+  const response = await fetch(url,{signal,credentials:'omit',referrerPolicy:'no-referrer'})
+  if (!response.ok) return
+  const data = await response.json()
+  if (typeof data.title==='string') return data.title.trim().slice(0,70)
+}
+
 export async function addSong(form: HTMLFormElement) {
   const fields = new FormData(form)
+  const title = String(fields.get('title') || '').trim().slice(0,70)
+  if (!title) throw Error('Укажи название трека.')
   const file = fields.get('file') as File
   let track: Track | undefined
   let meta: Partial<Song> = {}
@@ -150,26 +173,55 @@ export async function addSong(form: HTMLFormElement) {
     track = data.track || data
     if (!validTrack(track)) throw Error('Проверь частоту кадров и координаты 12 суставов. Нужна хотя бы одна распознанная поза.')
   }
-  const linkID = providerID(String(fields.get('youtube')||''),'youtube')
-  if (linkID && meta.youtube && linkID !== meta.youtube)
+  let youtube = '', rutube = '', rutubeKey = ''
+  const issues: string[] = []
+  for (const [field,label] of [['url','Первая ссылка'],['mirror','Вторая ссылка']]) {
+    const raw = String(fields.get(field) || '').trim()
+    if (!raw) continue
+    try {
+      const link = parseLink(raw)
+      if ('youtube' in link) {
+        if (youtube) throw Error('YouTube уже указан.')
+        youtube = link.youtube
+      } else {
+        if (rutube) throw Error('Rutube уже указан.')
+        rutube = link.rutube
+        rutubeKey = link.rutubeKey
+      }
+    } catch (error) {
+      issues.push(label+' — '+(error as Error).message)
+    }
+  }
+  if (meta.youtube && !/^[\w-]{11}$/.test(meta.youtube) || meta.rutube && !/^[a-f0-9]{32}$/.test(meta.rutube))
+    throw Error('Проверь ссылки в файле движений.')
+  if (youtube && meta.youtube && youtube !== meta.youtube)
     throw Error('YouTube ID в ссылке и в файле движений не совпадают')
-  const youtube = String(meta.youtube || linkID)
-  const {rutube,rutubeKey} = parseRutube(String(fields.get('rutube') || rutubeLink(meta)))
-  if ((!youtube&&!rutube) || (youtube&&!/^[\w-]{11}$/.test(youtube)) || (rutube&&!/^[a-f0-9]{32}$/.test(rutube)))
-    throw Error('Добавь ссылку YouTube или Rutube к движениям')
-  const duplicate = songs.find(s=>(youtube && s.youtube===youtube)||(rutube && s.rutube===rutube))
-  if (duplicate && !(track && duplicate.freestyle)) throw Error('Трек уже есть в каталоге')
-  const id = duplicate?.id || 'my-'+crypto.randomUUID()
+  if (rutube && meta.rutube && rutube !== meta.rutube)
+    throw Error('Rutube ID в ссылке и в файле движений не совпадают')
+  youtube ||= meta.youtube || ''
+  if (!rutube && meta.rutube) ({rutube,rutubeKey} = parseRutube(rutubeLink(meta)))
+  if (!youtube && !rutube) throw Error(issues.join(' ') || 'Добавь хотя бы одну ссылку на YouTube или Rutube.')
   const start = Number(fields.get('start') || meta.start || 0)
   const rutubeStart = Number(fields.get('rutubeStart') || meta.rutubeStart || start)
   if (![start,rutubeStart].every(n=>Number.isFinite(n)&&n>=0&&n<=86400)) throw Error('Проверь время старта')
+  const sources = {title,youtube,rutube,rutubeKey,start,rutubeStart}
+  try {
+    const skipped = await verifySources(form,sources)
+    if (skipped==='YouTube') sources.youtube = ''
+    if (skipped==='Rutube') sources.rutube = sources.rutubeKey = ''
+    if (skipped) issues.push('Ссылка на '+skipped+' не прошла проверку.')
+  } catch (error) {
+    if (!issues.length || (error as Error).name==='AbortError') throw error
+    throw Error(issues.join(' ')+' '+(error as Error).message)
+  }
+  const duplicate = songs.find(s=>(sources.youtube && s.youtube===sources.youtube)||(sources.rutube && s.rutube===sources.rutube))
+  if (duplicate && !(track && duplicate.freestyle)) throw Error('Трек уже есть в каталоге')
+  const id = duplicate?.id || 'my-'+crypto.randomUUID()
   const song: Song = {
-    id, youtube, rutube, rutubeKey, start, rutubeStart, personal:true, freestyle:!track, pending:true,
-    title:String(fields.get('title')||meta.title||duplicate?.title||('Танец '+(mine.length+1))).trim().slice(0,70),
-    artist:String(meta.artist || (rutube && youtube ? 'YouTube + Rutube' : rutube ? 'Rutube' : 'YouTube')).slice(0,65),
+    ...sources, id, personal:true, freestyle:!track, pending:true,
+    artist:String(meta.artist || (sources.rutube && sources.youtube ? 'YouTube + Rutube' : sources.rutube ? 'Rutube' : 'YouTube')).slice(0,65),
     duration: track ? track.frames.length/track.fps : 0, level:track ? difficulty(track) : 0,
   }
-  await verifySources(form,song)
   if (track) await set(id,track)
   if (duplicate) {
     mine.splice(mine.indexOf(duplicate),1)
@@ -179,7 +231,7 @@ export async function addSong(form: HTMLFormElement) {
   songs.unshift(song)
   localStorage.setItem(localKey,JSON.stringify(mine))
   await submit(song).catch(()=>{})
-  return song
+  return {song,warning:issues.join(' ')}
 }
 
 export async function removeSong(song: Song) {

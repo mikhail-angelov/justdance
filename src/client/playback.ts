@@ -8,7 +8,7 @@ const source = document.querySelector<HTMLElement>('#source')!
 const buttons = source.querySelectorAll('button')
 const notice = document.querySelector<HTMLElement>('#notice')!
 const report = document.querySelector<HTMLDetailsElement>('#source-report')!
-const providers = ['Cloudflare','Сервер','На устройстве','YouTube','Rutube'] as const
+const providers = ['Сервер','YouTube','Rutube'] as const
 type Provider = typeof providers[number]
 const youtubeErrors: Record<number,string> = {
   2:'неверный идентификатор ролика', 5:'ошибка воспроизведения HTML5',
@@ -20,26 +20,28 @@ const fileErrors: Record<number,string> = {
   1:'загрузка отменена', 2:'ошибка сети', 3:'не удалось декодировать видео', 4:'файл недоступен или формат не поддерживается',
 }
 
-export function playback(finish: () => void, failed: (message: string) => void) {
+export function playback(finish: () => void, failed: (message: string) => void, isDance: () => boolean) {
   let song: Song
   let player: YT.Player | undefined
   let frame: HTMLIFrameElement | undefined
   let request = 0, deadline = 0, animation = 0
-  let playing = false, scored = false
+  let playing = false
+  let firstPlay: (()=>void) | undefined
   let offset = 0, position = 0, duration = 0
   let resumeAt = 0, advanced = false
   let current: Provider
   let pausedByUser = false
   let pending: Provider | undefined
   let available: Provider[] = []
+  let files: string[] = []
+  let fileIndex = 0
   const errors = new Map<Provider,string>()
   let lastTime = 0
 
   function summary() {
     return providers.map(p=>{
-      const file = p!=='YouTube' && p!=='Rutube'
       let state = errors.get(p)
-      if (!available.includes(p)) state = file ? 'нет файла в каталоге' : 'нет ссылки'
+      if (!available.includes(p)) state = p==='Сервер' ? 'нет файла в каталоге' : 'нет ссылки'
       else if (!state && current===p) state = advanced ? 'воспроизводится' : 'подключаем'
       return p+' — '+(state || 'не проверяли')
     }).join('\n')
@@ -67,6 +69,7 @@ export function playback(finish: () => void, failed: (message: string) => void) 
     clearTimeout(deadline)
     cancelAnimationFrame(animation)
     playing = false
+    position = 0
     const old = player
     player = frame = undefined
     old?.destroy()
@@ -83,9 +86,14 @@ export function playback(finish: () => void, failed: (message: string) => void) 
     report.hidden = true
   }
   function fallback(reason:string) {
+    const time = advanced ? Math.max(position,0) : resumeAt
+    if (current==='Сервер' && fileIndex+1 < files.length) {
+      void start(current,time,fileIndex+1)
+      return
+    }
     errors.set(current,reason)
     const next = available.find(p=>!errors.has(p))
-    if (next) void start(next,advanced ? Math.max(position,0) : resumeAt)
+    if (next) void start(next,time)
     else failed('Не удалось воспроизвести «'+song.title+'».\n\n'+summary())
   }
   function ended() {
@@ -108,6 +116,8 @@ export function playback(finish: () => void, failed: (message: string) => void) 
       armTimeout()
       if (!advanced) {
         advanced = true
+        firstPlay?.()
+        firstPlay = undefined
         notice.textContent = ''
         showReport()
       }
@@ -142,7 +152,7 @@ export function playback(finish: () => void, failed: (message: string) => void) 
   }
   function blocked() {
     if (pausedByUser) return
-    if (available.some(p=>p!=='YouTube' && p!=='Rutube' && !errors.has(p))) {
+    if (files.length && !errors.has('Сервер')) {
       return fallback('автовоспроизведение заблокировано')
     }
     clearTimeout(deadline)
@@ -183,25 +193,25 @@ export function playback(finish: () => void, failed: (message: string) => void) 
     }
   })
 
-  async function start(provider:Provider, time:number) {
+  async function start(provider:Provider, time:number, index=0) {
     close()
     current=provider
     const id=request
     lastTime=resumeAt=position=time
     advanced=false
-    const file = provider==='Cloudflare' ? song.r2?.video :
-      provider==='Сервер' ? song.video : provider==='На устройстве' ? song.local : undefined
-    offset=provider==='Rutube' ? song.rutubeStart ?? song.start :
-      provider==='Cloudflare' || provider==='Сервер' || (provider==='На устройстве' && !song.original) ? 0 : song.start
+    fileIndex = index
+    const file = provider==='Сервер' ? files[index] : undefined
+    offset = provider==='Rutube' ? song.rutubeStart ?? song.start : song.start
+    if (file && (file!==song.local || !song.original)) offset = 0
     source.hidden=false
     highlight(provider)
     online.hidden=!!file
     video.hidden=!online.hidden
     showReport()
-    armTimeout(provider==='Cloudflare' ? 6000 : 12000)
+    armTimeout(file && file===song.r2?.video ? 6000 : 12000)
     watch()
     if (file) {
-      video.controls=!scored
+      video.controls=!isDance()
       video.onpause=()=>{ if (advanced && !video.error) clearTimeout(deadline) }
       video.onplay=()=>armTimeout()
       video.onloadedmetadata=()=>{
@@ -213,7 +223,7 @@ export function playback(finish: () => void, failed: (message: string) => void) 
       video.onerror=async()=>{
         const code = video.error?.code || 0
         let reason = fileErrors[code] || 'видео недоступно'
-        if (code===4 || code===2) {
+        if (fileIndex+1===files.length && (code===4 || code===2)) {
           try {
             const r = await fetch(file,{method:'HEAD',signal:AbortSignal.timeout(2500)})
             if (!r.ok) reason = (r.status===404 ? 'файл не найден' : 'ошибка загрузки')+' (HTTP '+r.status+')'
@@ -240,7 +250,7 @@ export function playback(finish: () => void, failed: (message: string) => void) 
       player=new YT.Player(host,{
         videoId:song.youtube, width:'100%',height:'100%',
         playerVars:{
-          origin:location.origin, playsinline:1, fs:0, controls:scored?0:1,
+          origin:location.origin, playsinline:1, fs:0, controls:isDance()?0:1,
           start:Math.floor(start), ...(duration ? {end:Math.ceil(offset+duration)} : {})
         },
         events:{
@@ -297,26 +307,25 @@ export function playback(finish: () => void, failed: (message: string) => void) 
       }
     }
   }
-  async function open(next:Song,game:boolean) {
+  async function open(next:Song,onStart:()=>void) {
     close()
     const id=request
     song=next
-    scored=game
+    firstPlay=onStart
     duration=next.duration
     position=0
     available=[]
     errors.clear()
     report.open = false
-    if (song.r2) available.push('Cloudflare')
-    if (song.video) available.push('Сервер')
-    if (song.local) available.push('На устройстве')
+    files = [song.r2?.video,song.video,song.local].filter((url): url is string => !!url)
+    if (files.length) available.push('Сервер')
     if (song.youtube) available.push('YouTube')
     if (song.rutube) available.push('Rutube')
     if (!available.length) return failed('У трека нет доступных источников.\n\n'+summary())
     for (const button of buttons) button.hidden = !available.some(p=>p===button.textContent)
     highlight()
     source.hidden = false
-    if (!song.r2 && !song.video && !song.local && song.youtube && song.rutube) {
+    if (!files.length && song.youtube && song.rutube) {
       notice.textContent='Проверяем доступность видео…'
       // Probe in this browser. Reachability alone doesn't guarantee an embeddable video.
       const probe = (url:string) => fetch(url,{mode:'no-cors',credentials:'omit',cache:'no-store',
@@ -329,6 +338,9 @@ export function playback(finish: () => void, failed: (message: string) => void) 
   }
   return {
     open,close,play,
+    syncControls() {
+      if (!video.hidden) video.controls=!isDance()
+    },
     pause() {
       pausedByUser = true
       clearTimeout(deadline)

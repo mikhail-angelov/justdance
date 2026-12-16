@@ -1,6 +1,6 @@
 import type { Song } from '../types'
-import { trackAsset, songs, refresh, lastPlay, popularity, addSong, removeSong } from './library'
-import { createIcons, Play, Plus, Trash2 } from 'lucide'
+import { suggestTitle, trackAsset, songs, refresh, lastPlay, popularity, addSong, removeSong } from './library'
+import { createIcons, Play, Trash2 } from 'lucide'
 const sound = document.querySelector<HTMLButtonElement>('#sound')!
 let active: HTMLVideoElement | undefined
 let hoverTimer = 0
@@ -35,6 +35,7 @@ export function stopSample() {
   if (!active) return
   const video = active
   active = undefined
+  video.closest('.tile')?.querySelector('.listen')?.setAttribute('aria-pressed','false')
   video.pause()
   video.classList.remove('playing')
   video.removeAttribute('src')
@@ -76,8 +77,7 @@ let playSong: (song: Song) => void
 
 export function renderCatalog() {
   stopSample()
-  grid.innerHTML = '<button class="card new"><i data-lucide="plus"></i>Добавить трек</button>'
-  grid.querySelector('button')!.onclick = () => editor.showModal()
+  grid.replaceChildren()
   const items = songs.filter(s=>(level.value === '' || s.level === Number(level.value))
     && (sort.value !== 'mine' || s.personal) && (sort.value !== 'recent' || lastPlay(s)))
   if (sort.value === 'popular') items.sort((a,b)=>(popularity[b.id]||0)-(popularity[a.id]||0))
@@ -127,10 +127,25 @@ export function renderCatalog() {
         void playSample(video)
       }
       card.append(video)
+      const listen = document.createElement('button')
+      listen.className = 'listen'
+      listen.textContent = 'Слушать'
+      listen.setAttribute('aria-label','Превью '+song.title)
+      listen.setAttribute('aria-pressed','false')
+      listen.onclick = () => {
+        if (active===video) return stopSample()
+        stopSample()
+        active = video
+        listen.setAttribute('aria-pressed','true')
+        video.src = url
+        void playSample(video)
+      }
+      wrap.append(listen)
       video.onplaying = () => { if (active === video) video.classList.add('playing') }
       card.onpointerenter = e => { if (e.pointerType !== 'touch') sample(video,url) }
       card.onfocus = () => { if (card.matches(':focus-visible')) sample(video,url) }
-      card.onpointerleave = card.onblur = () => { if (active === video) stopSample() }
+      card.onpointerleave = e => { if (e.pointerType!=='touch' && active===video) stopSample() }
+      card.onblur = () => { if (active===video) stopSample() }
     }
     if (song.personal) {
       const remove = document.createElement('button')
@@ -152,7 +167,40 @@ export function renderCatalog() {
     grid.append(wrap)
   }
   if (!items.length) grid.insertAdjacentHTML('beforeend','<p class="empty">Здесь пока нет треков</p>')
-  createIcons({icons:{Play,Plus,Trash2}, root:grid})
+  createIcons({icons:{Play,Trash2}, root:grid})
+}
+
+const titleInput = form.querySelector<HTMLInputElement>('[name=title]')!
+const linkInput = form.querySelector<HTMLInputElement>('[name=url]')!
+let suggested = ''
+let lookup: AbortController | undefined
+let debounce = 0
+
+function openEditor() {
+  stopSample()
+  editor.showModal()
+  form.querySelector('.import-fields')!.scrollTop = 0
+  linkInput.focus()
+}
+
+document.querySelector<HTMLButtonElement>('#import')!.onclick = openEditor
+function cancelLookup() {
+  clearTimeout(debounce)
+  lookup?.abort()
+}
+editor.addEventListener('close',cancelLookup)
+linkInput.oninput = () => {
+  cancelLookup()
+  if (titleInput.value !== suggested && titleInput.value.trim()) return
+  titleInput.value = suggested = ''
+  const raw = linkInput.value.trim()
+  if (!raw) return
+  debounce = window.setTimeout(async ()=>{
+    lookup = new AbortController()
+    const signal = lookup.signal
+    const name = await suggestTitle(raw,signal).catch(()=>undefined)
+    if (name && !signal.aborted && !titleInput.value) titleInput.value = suggested = name
+  },400)
 }
 
 export function catalog(launch: (song: Song) => void) {
@@ -163,18 +211,25 @@ export function catalog(launch: (song: Song) => void) {
     const output = form.querySelector('output')!
     const submit = form.querySelector('button')!
     if (submit.disabled) return
+    cancelLookup()
     submit.disabled = true
     output.textContent = ''
     try {
-      const song = await addSong(form)
-      note.textContent = song.pending ? 'Сохранено в браузере. Повторим отправку при следующем входе.' : 'Трек добавлен и отправлен на проверку'
+      const {song,warning} = await addSong(form)
+      note.textContent = song.pending ? 'Сохранено в браузере. Повторим отправку при следующем входе.' : 'Трек добавлен и отправлен на проверку.'
+      if (warning) note.textContent += ' Одну ссылку пропустили. '+warning
       sort.value = 'all'
       level.value = ''
       form.reset()
+      suggested = ''
+      form.querySelectorAll('details').forEach(section=>section.open=false)
       editor.close()
       renderCatalog()
     } catch (error) {
-      if ((error as Error).name !== 'AbortError') output.textContent = (error as Error).message
+      if ((error as Error).name !== 'AbortError') {
+        output.textContent = (error as Error).message
+        output.scrollIntoView({block:'nearest'})
+      }
     } finally { submit.disabled = false }
   }
   window.addEventListener('blur',stopSample)
@@ -185,5 +240,5 @@ export function catalog(launch: (song: Song) => void) {
     renderCatalog()
   }
   window.addEventListener('catalogchange',reload)
-  void reload()
+  return reload()
 }
