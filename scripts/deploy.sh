@@ -14,19 +14,30 @@ if [[ $1 == install ]]; then
   ssh "$host" "cd $remote_dir && docker compose config --quiet"
 elif [[ $1 == deploy ]]; then
   ssh "$host" "cd $remote_dir && docker compose -f docker-compose.yml up -d --no-build --remove-orphans --wait"
-elif [[ $1 == video || $1 == videos ]]; then
+elif [[ $1 == r2 ]]; then
+  manifest="${MOVE_DATA:-$HOME/.local/share/move-party}/videos/r2.json"
+  test -s "$manifest" || { echo "Run make upload-r2 or make check-r2 first"; exit 1; }
+  rsync -pt --checksum --chmod=ugo=r,u+w --itemize-changes "$manifest" "$host:$remote_dir/videos/r2.json"
+elif [[ $1 == video || $1 == videos || $1 == previews ]]; then
   dir="${MOVE_DATA:-$HOME/.local/share/move-party}/videos"
   if [[ $1 == video ]]; then
     [[ ${TRACK:-} =~ ^[a-zA-Z0-9_-]{1,90}$ ]] || { echo 'Set TRACK to a prepared id'; exit 2; }
     files=("$dir/$TRACK.mp4")
   else
+    unset TRACK
     files=("$dir"/*.mp4)
   fi
+  previews=()
   for file in "${files[@]}"; do
     test -s "$file" || { echo "Missing $file. Run make prepare-video first."; exit 1; }
+    previews+=("$dir/previews/${file##*/}")
   done
-  ssh "$host" "mkdir -p $remote_dir/videos"
-  rsync -Lpt --chmod=ugo=r,u+w --itemize-changes "${files[@]}" "$host:$remote_dir/videos/"
+  python3 scripts/previews.py
+  ssh "$host" "mkdir -p $remote_dir/videos/previews"
+  if [[ $1 != previews ]]; then
+    rsync -Lpt --chmod=ugo=r,u+w --itemize-changes "${files[@]}" "$host:$remote_dir/videos/"
+  fi
+  rsync -pt --chmod=ugo=r,u+w --itemize-changes "${previews[@]}" "$host:$remote_dir/videos/previews/"
 elif [[ $1 == track ]]; then
   [[ ${TRACK:-} =~ ^[a-zA-Z0-9_-]{1,90}$ ]] || { echo 'Set TRACK to a prepared id'; exit 2; }
   cd "outbox/$TRACK"

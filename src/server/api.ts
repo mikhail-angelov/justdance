@@ -1,6 +1,7 @@
 import express, { type Request, type Response, type NextFunction } from 'express'
 import type { Song } from '../types.ts'
 import { validTrack } from '../track.ts'
+import { serveVideo, versioned } from './video.ts'
 import { rateLimit } from 'express-rate-limit'
 import { DatabaseSync } from 'node:sqlite'
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
@@ -31,7 +32,7 @@ function validSources(s: Pick<Song,'youtube'|'rutube'|'rutubeKey'>) {
     (!s.rutubeKey || s.rutube && typeof s.rutubeKey === 'string' && /^[\w-]{1,256}$/.test(s.rutubeKey))
 }
 
-export function createApi() {
+export function createApi(assets = 'public') {
   const app = express()
   app.disable('x-powered-by')
   app.use((_req,res,next)=>{
@@ -84,18 +85,26 @@ export function createApi() {
       const song = all.get(String(id))
       if (song) Object.assign(song, JSON.parse(String(data)))
     }
+    const manifest = join(videos,'r2.json')
+    const mirrors = existsSync(manifest) ? json<Record<string,Song['r2']>>(manifest) : {}
     for (const song of all.values()) {
       const file = join(videos,song.id+'.mp4')
-      if (existsSync(file)) {
-        song.video = '/videos/'+song.id+'.mp4'
-        if (song.local && realpathSync(file) === realpathSync('.'+song.local)) delete song.local
-      }
+      song.video = versioned(file,'/videos/'+song.id+'.mp4')
+      const mirror = mirrors[song.id]
+      const bytes = mirror?.video.match(/^https:\/\/[\w.-]+\/videos\/[^?#]+\.mp4\?v=(\d+)-[a-f0-9]{32}$/)?.[1]
+      song.r2 = bytes && (!song.video || song.video.includes('?v='+bytes+'-')) ? mirror : undefined
+      song.preview = versioned(join(videos,'previews',song.id+'.mp4'),'/videos/previews/'+song.id+'.mp4')
+      song.trackUrl = song.base
+        ? versioned(join(library,song.id,'track.json'),song.base+'/track.json')
+        : versioned(join(assets,song.id+'.json'),'/'+song.id+'.json')
+      if (song.video && song.local && realpathSync(file) === realpathSync('.'+song.local)) delete song.local
     }
     return [...all.values()]
   }
 
   app.use('/library', express.static(library, {index:false, fallthrough:false}))
-  app.use('/videos', express.static(videos, {index:false, fallthrough:false}))
+  app.use('/videos/previews', express.static(join(videos,'previews'), {index:false,fallthrough:false,maxAge:'1d'}))
+  app.get('/videos/:id.mp4',serveVideo(videos))
   const api = express.Router()
   app.use('/api',api)
   api.get('/health', (req,res)=>{
@@ -126,12 +135,16 @@ export function createApi() {
     }
     next()
   })
+  let catalogJson = '', expires = 0
   api.get('/catalog',(req,res)=>{
+    if (Date.now() < expires) return res.type('json').send(catalogJson)
     const popular = db.prepare("SELECT song,count(*) AS total FROM events WHERE action='start' GROUP BY song").all()
     const catalog = songs()
     const published = new Set(catalog.map(s=>s.id))
-    res.json({songs:catalog, popularity:Object.fromEntries(popular.filter(r=>published.has(String(r.song)))
-      .map(r=>[r.song,r.total])),admin:req.admin})
+    catalogJson = JSON.stringify({songs:catalog, popularity:Object.fromEntries(popular.filter(r=>published.has(String(r.song)))
+      .map(r=>[r.song,r.total]))})
+    expires = Date.now()+10000
+    res.type('json').send(catalogJson)
   })
   api.post('/events',limit(150,5),express.json({limit:'1kb'}),(req,res)=>{
     const {id, action} = req.body
@@ -227,6 +240,7 @@ export function createApi() {
     if (!songs().some(s=>s.id===id) || !validSources(req.body) ||
         ![start,rutubeStart].every(n=>Number.isFinite(n) && n>=0 && n<=86400)) return res.sendStatus(400)
     db.prepare('INSERT OR REPLACE INTO sources VALUES (?,?)').run(id,JSON.stringify({youtube,rutube,rutubeKey,start,rutubeStart}))
+    expires = 0
     res.sendStatus(204)
   })
   api.use((req,res)=>res.sendStatus(404))

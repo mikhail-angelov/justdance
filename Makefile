@@ -1,9 +1,14 @@
 SHELL := /bin/bash
 .DEFAULT_GOAL := setup
 VPS_HOST := $(shell sed -n 's/^VPS_HOST=//p' .env 2>/dev/null | head -1)
-SSH_TARGET ?= $(if $(VPS_HOST),root@$(VPS_HOST),justdance.bconf.com)
+SSH_TARGET ?= $(if $(VPS_HOST),root@$(VPS_HOST))
+SITE_DOMAIN ?= $(shell sed -n 's/^SITE_DOMAIN=//p' .env 2>/dev/null | head -1)
+export SITE_DOMAIN
 export SSH_TARGET TRACK
-.PHONY: install deploy setup dev build start process prepare-video deploy-track deploy-video deploy-videos password
+-include .env.r2
+export R2_ACCOUNT_ID R2_BUCKET R2_PUBLIC_URL R2_PROFILE
+.PHONY: upload-r2 check-r2 deploy-r2
+.PHONY: install deploy setup dev build start process prepare-video previews deploy-previews deploy-track deploy-video deploy-videos password
 
 install:
 	bash scripts/deploy.sh install
@@ -26,6 +31,16 @@ process:
 	@uv run --python 3.12 --with mediapipe==0.10.21 python scripts/ingest.py $(if $(VIDEO),"$(VIDEO)") $(ARGS)
 prepare-video:
 	python3 scripts/video.py "$(TRACK)" "$(VIDEO)"
+previews:
+	python3 scripts/previews.py
+check-r2:
+	python3 scripts/r2.py --check
+upload-r2: previews
+	python3 scripts/r2.py
+deploy-r2:
+	bash scripts/deploy.sh r2
+deploy-previews:
+	bash scripts/deploy.sh previews
 deploy-track:
 	bash scripts/deploy.sh track
 deploy-video:

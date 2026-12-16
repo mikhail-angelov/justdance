@@ -10,6 +10,11 @@ import { unlockSound, celebrate, stopEffects } from './effects'
 import './admin'
 import { drawCamera, drawSkeletons } from './poses'
 import { coachesAt, Score } from './scoring'
+import videoCache from './video-cache?worker&url'
+
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  void navigator.serviceWorker.register(videoCache).catch(error=>console.warn('Недоступен кеш видео',error))
+}
 
 const el = <T extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<T>(selector)!
 const home = el('#home'), setup = el('#setup'), stage = el('#stage')

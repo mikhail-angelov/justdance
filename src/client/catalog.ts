@@ -3,6 +3,7 @@ import { songs, refresh, lastPlay, popularity, addSong, removeSong } from './lib
 import { createIcons, Play, Plus, Trash2 } from 'lucide'
 const sound = document.querySelector<HTMLButtonElement>('#sound')!
 let active: HTMLVideoElement | undefined
+let hoverTimer = 0
 let muted = false
 let blocked = false
 
@@ -30,6 +31,7 @@ function restorePreviewSound(event: Event) {
 }
 
 export function stopSample() {
+  clearTimeout(hoverTimer)
   if (!active) return
   const video = active
   active = undefined
@@ -39,13 +41,14 @@ export function stopSample() {
   video.load()
 }
 
-function sample(video: HTMLVideoElement, url: string, start: number) {
+function sample(video: HTMLVideoElement, url: string) {
   if (active === video || document.hidden || document.querySelector('dialog[open]')) return
   stopSample()
   active = video
-  video.src = url
-  video.currentTime = start
-  void playSample(video)
+  hoverTimer = window.setTimeout(()=>{
+    video.src = url
+    void playSample(video)
+  },250)
 }
 
 async function playSample(video: HTMLVideoElement) {
@@ -107,26 +110,21 @@ export function renderCatalog() {
         : song.base ? song.base+'/cover.jpg' : '/'+song.id+'.jpg'
       card.prepend(img)
     }
-    const url = song.video || song.local
+    const url = song.r2?.preview || song.preview
     if (url) {
-      const offset = !song.video && song.original ? song.start : 0
-      const start = offset + (song.duration < 30 ? song.duration / 4 : 10)
-      const end = Math.min(start + 20, offset + song.duration)
       const video = document.createElement('video')
       video.playsInline = true
       video.preload = 'none'
-      card.append(video)
-      video.onplaying = () => { if (active === video) video.classList.add('playing') }
-      video.ontimeupdate = () => {
-        if (active === video && video.currentTime >= end) video.currentTime = start
-      }
-      video.onended = () => {
-        if (active !== video) return
-        video.currentTime = start
+      video.loop = true
+      video.onerror = () => {
+        if (active !== video || !song.preview || video.src !== url || !song.r2?.preview) return
+        video.src = song.preview
         void playSample(video)
       }
-      card.onpointerenter = e => { if (e.pointerType !== 'touch') sample(video,url,start) }
-      card.onfocus = () => { if (card.matches(':focus-visible')) sample(video,url,start) }
+      card.append(video)
+      video.onplaying = () => { if (active === video) video.classList.add('playing') }
+      card.onpointerenter = e => { if (e.pointerType !== 'touch') sample(video,url) }
+      card.onfocus = () => { if (card.matches(':focus-visible')) sample(video,url) }
       card.onpointerleave = card.onblur = () => { if (active === video) stopSample() }
     }
     if (song.personal) {

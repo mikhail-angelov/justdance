@@ -1,7 +1,9 @@
 import express from 'express'
 import { createApi } from './api.ts'
+import { serveSite } from './site.ts'
 
-const app = createApi()
+const app = createApi('dist')
+serveSite(app)
 app.use('/assets', express.static('dist/assets', {maxAge:'1y', immutable:true}))
 app.use(express.static('dist'))
 app.use('/local', express.static('local', {index:false}))

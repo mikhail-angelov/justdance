@@ -4,4 +4,4 @@ Disallow: /library/
 Disallow: /videos/
 Disallow: /local/
 
-Sitemap: https://justdance.bconf.com/sitemap.xml
+Sitemap: __SITE_ORIGIN__/sitemap.xml

@@ -1,6 +1,6 @@
 services:
   app:
-    image: ghcr.io/mikhail-angelov/justdance:latest
+    image: ${APP_IMAGE:?Set APP_IMAGE in .env}
     pull_policy: always
     restart: unless-stopped
     networks:
@@ -9,7 +9,7 @@ services:
       - "3000"
     labels:
       redoproxy.enabled: "true"
-      redoproxy.domain: "justdance.bconf.com"
+      redoproxy.domain: ${SITE_DOMAIN:?Set SITE_DOMAIN in .env}
       redoproxy.port: "3000"
     env_file: .env
     volumes:

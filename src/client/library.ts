@@ -105,10 +105,18 @@ export async function loadTrack(song: Song): Promise<Track | null> {
     if (!track) throw Error('Нет дорожки движений')
     return track
   }
-  const url = song.base ? song.base+'/track.json' : '/'+song.id+'.json'
+  const url = song.trackUrl || (song.base ? song.base+'/track.json' : '/'+song.id+'.json')
+  const key = 'track:'+song.id
+  if (song.trackUrl) {
+    const saved = await get<{url:string,track:Track}>(key).catch(()=>undefined)
+    if (saved?.url === url) return saved.track
+  }
   const response = await fetch(url,{signal:AbortSignal.timeout(30000)})
   if (!response.ok) throw Error('Missing track')
-  return response.json()
+  const track = await response.json()
+  if (!validTrack(track)) throw Error('Invalid track')
+  if (song.trackUrl) void set(key,{url,track}).catch(()=>{})
+  return track
 }
 
 export async function addSong(form: HTMLFormElement) {

@@ -8,8 +8,8 @@ const source = document.querySelector<HTMLElement>('#source')!
 const buttons = source.querySelectorAll('button')
 const notice = document.querySelector<HTMLElement>('#notice')!
 const report = document.querySelector<HTMLDetailsElement>('#source-report')!
-type Provider = 'Сервер' | 'YouTube' | 'Rutube' | 'На устройстве'
-const providers: Provider[] = ['Сервер','На устройстве','YouTube','Rutube']
+const providers = ['Cloudflare','Сервер','На устройстве','YouTube','Rutube'] as const
+type Provider = typeof providers[number]
 const youtubeErrors: Record<number,string> = {
   2:'неверный идентификатор ролика', 5:'ошибка воспроизведения HTML5',
   100:'ролик удалён или закрыт для просмотра',
@@ -37,7 +37,7 @@ export function playback(finish: () => void, failed: (message: string) => void) 
 
   function summary() {
     return providers.map(p=>{
-      const file = p==='Сервер' || p==='На устройстве'
+      const file = p!=='YouTube' && p!=='Rutube'
       let state = errors.get(p)
       if (!available.includes(p)) state = file ? 'нет файла в каталоге' : 'нет ссылки'
       else if (!state && current===p) state = advanced ? 'воспроизводится' : 'подключаем'
@@ -142,7 +142,7 @@ export function playback(finish: () => void, failed: (message: string) => void) 
   }
   function blocked() {
     if (pausedByUser) return
-    if (available.some(p=>(p==='Сервер'||p==='На устройстве') && !errors.has(p))) {
+    if (available.some(p=>p!=='YouTube' && p!=='Rutube' && !errors.has(p))) {
       return fallback('автовоспроизведение заблокировано')
     }
     clearTimeout(deadline)
@@ -189,15 +189,16 @@ export function playback(finish: () => void, failed: (message: string) => void) 
     const id=request
     lastTime=resumeAt=position=time
     advanced=false
-    const file = provider==='Сервер' ? song.video : provider==='На устройстве' ? song.local : undefined
+    const file = provider==='Cloudflare' ? song.r2?.video :
+      provider==='Сервер' ? song.video : provider==='На устройстве' ? song.local : undefined
     offset=provider==='Rutube' ? song.rutubeStart ?? song.start :
-      provider==='Сервер' || (provider==='На устройстве' && !song.original) ? 0 : song.start
+      provider==='Cloudflare' || provider==='Сервер' || (provider==='На устройстве' && !song.original) ? 0 : song.start
     source.hidden=false
     highlight(provider)
     online.hidden=!!file
     video.hidden=!online.hidden
     showReport()
-    armTimeout()
+    armTimeout(provider==='Cloudflare' ? 6000 : 12000)
     watch()
     if (file) {
       video.controls=!scored
@@ -306,6 +307,7 @@ export function playback(finish: () => void, failed: (message: string) => void) 
     available=[]
     errors.clear()
     report.open = false
+    if (song.r2) available.push('Cloudflare')
     if (song.video) available.push('Сервер')
     if (song.local) available.push('На устройстве')
     if (song.youtube) available.push('YouTube')
@@ -314,7 +316,7 @@ export function playback(finish: () => void, failed: (message: string) => void) 
     for (const button of buttons) button.hidden = !available.some(p=>p===button.textContent)
     highlight()
     source.hidden = false
-    if (!song.video && !song.local && song.youtube && song.rutube) {
+    if (!song.r2 && !song.video && !song.local && song.youtube && song.rutube) {
       notice.textContent='Проверяем доступность видео…'
       // Probe in this browser. Reachability alone doesn't guarantee an embeddable video.
       const probe = (url:string) => fetch(url,{mode:'no-cors',credentials:'omit',cache:'no-store',

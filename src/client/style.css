@@ -50,6 +50,7 @@ header {
   color:var(--ink); text-decoration:none; font-size:clamp(12px,.94vw,18px); font-weight:550;
 }
 .sponsor img { width:3em; height:3em }
+.sponsor[href=""] { display:none }
 .sponsor strong { display:block; font-size:1.35em; line-height:1.2; font-weight:850; letter-spacing:-.03em }
 .sponsor:hover strong { text-decoration:underline; text-underline-offset:.14em }
 .sponsor:focus-visible { outline:4px solid #1856ff; outline-offset:4px; border-radius:.4em }
@@ -167,7 +168,7 @@ dialog p,.privacy { font-size: .86em }
 #source-report p { margin:.4em auto 0; width:fit-content; text-align:left; white-space:pre-line }
 #content:not(:has(*)) { white-space:pre-line }
 #source {
-  display: flex; align-items: center; gap: .22em; padding: .24em; font-size: .88em;
+  display: flex; align-items: center; flex-wrap:wrap; justify-content:center; gap: .22em; padding: .24em; font-size: .88em;
   background: #2b292a; border: 1px solid #ffffff50; border-radius: 2em;
 }
 #source span { padding: 0 .6em; color: #eee6d9; font-size: .85em; font-weight: 600 }
