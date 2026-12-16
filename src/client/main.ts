@@ -5,7 +5,7 @@ import './style.css'
 import { createIcons, Music2, LockKeyhole, ScanLine, Trophy, CircleHelp, MessageCircle, Maximize, Volume2, VolumeX, UserRound, UsersRound, Play, CirclePlay, Pause, X } from 'lucide'
 import { playback } from './playback'
 import { catalog, renderCatalog, stopSample } from './catalog'
-import { songs, loadTrack, event, read, post } from './library'
+import { assetOrigin, songs, loadTrack, event, read, post } from './library'
 import { unlockSound, celebrate, stopEffects } from './effects'
 import './admin'
 import { drawCamera, drawSkeletons } from './poses'
@@ -383,7 +383,7 @@ function preloadModel() {
       data.frame?.close()
       capture(current,data.id)
     }
-    current.postMessage({count:count || 1})
+    current.postMessage({count:count || 1, assetOrigin})
   } catch (error) {
     console.error(error)
     modelFailed('Не удалось запустить распознавание')

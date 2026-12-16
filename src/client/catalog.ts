@@ -1,5 +1,5 @@
 import type { Song } from '../types'
-import { songs, refresh, lastPlay, popularity, addSong, removeSong } from './library'
+import { trackAsset, songs, refresh, lastPlay, popularity, addSong, removeSong } from './library'
 import { createIcons, Play, Plus, Trash2 } from 'lucide'
 const sound = document.querySelector<HTMLButtonElement>('#sound')!
 let active: HTMLVideoElement | undefined
@@ -104,10 +104,15 @@ export function renderCatalog() {
     const img = new Image()
     img.alt = ''
     img.loading = 'lazy'
-    img.onerror = () => img.remove()
     if (!song.personal || song.youtube) {
-      img.src = song.personal ? 'https://i.ytimg.com/vi/'+song.youtube+'/hqdefault.jpg'
+      const local = song.personal ? 'https://i.ytimg.com/vi/'+song.youtube+'/hqdefault.jpg'
         : song.base ? song.base+'/cover.jpg' : '/'+song.id+'.jpg'
+      const mirror = trackAsset(song,'jpg')
+      img.onerror = () => {
+        if (mirror && img.src === mirror) img.src = local
+        else img.remove()
+      }
+      img.src = mirror || local
       card.prepend(img)
     }
     const url = song.r2?.preview || song.preview

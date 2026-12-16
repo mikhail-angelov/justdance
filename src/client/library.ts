@@ -5,6 +5,16 @@ import presets from '../../songs.json'
 import { difficulty } from './difficulty'
 import { verifySources } from './sources'
 
+export const assetOrigin = document.documentElement.dataset.assets || ''
+const hashes: Record<string,string> = import.meta.env.VITE_TRACK_HASHES
+
+export function trackAsset(song: Song, ext: 'jpg' | 'json') {
+  const hash = hashes[song.id+'.'+ext]
+  if (assetOrigin && !song.personal && !song.base && hash) {
+    return assetOrigin+'/assets/'+hash+(ext === 'jpg' ? '.jpg' : '.bin')
+  }
+}
+
 // Keep the predictable MP4 paths even when the catalog request fails.
 const bundled = presets.map(song=>({...song,video:'/videos/'+song.id+'.mp4'}))
 export const songs: Song[] = [...bundled]
@@ -98,6 +108,14 @@ export async function refresh() {
   return issue
 }
 
+async function fetchTrack(url: string, timeout: number) {
+  const response = await fetch(url,{signal:AbortSignal.timeout(timeout)})
+  if (!response.ok) throw Error('Missing track')
+  const track = await response.json()
+  if (!validTrack(track)) throw Error('Invalid track')
+  return track
+}
+
 export async function loadTrack(song: Song): Promise<Track | null> {
   if (song.freestyle) return null
   if (song.personal) {
@@ -111,10 +129,10 @@ export async function loadTrack(song: Song): Promise<Track | null> {
     const saved = await get<{url:string,track:Track}>(key).catch(()=>undefined)
     if (saved?.url === url) return saved.track
   }
-  const response = await fetch(url,{signal:AbortSignal.timeout(30000)})
-  if (!response.ok) throw Error('Missing track')
-  const track = await response.json()
-  if (!validTrack(track)) throw Error('Invalid track')
+  const mirror = trackAsset(song,'json')
+  const track = mirror
+    ? await fetchTrack(mirror,5000).catch(()=>fetchTrack(url,30000))
+    : await fetchTrack(url,30000)
   if (song.trackUrl) void set(key,{url,track}).catch(()=>{})
   return track
 }

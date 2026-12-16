@@ -1,4 +1,4 @@
-"""Publish normalized MP4s and their previews. The server needs only the public manifest."""
+"""Publish media and immutable game assets to R2."""
 import argparse
 import hashlib
 import json
@@ -6,6 +6,7 @@ import os
 import re
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from tempfile import NamedTemporaryFile
 from urllib.parse import quote
 
@@ -36,7 +37,7 @@ def checksum(path):
     return digest.hexdigest()
 
 
-def verified(url, size, digest):
+def verified(url, size, digest, mime="video/mp4"):
     headers = subprocess.check_output([
         "curl", "-sS", "--max-time", "20", "--retry", "2", "--range", "0-0",
         "-H", "Origin: " + site, "-D", "-", "-o", os.devnull, "-w", "%{http_code}", url
@@ -48,9 +49,44 @@ def verified(url, size, digest):
     if (status != "206" or fields.get("content-range") != f"bytes 0-0/{size}" or
             fields.get("etag") != f'"{digest}"' or
             fields.get("access-control-allow-origin") not in (site, "*") or
-            not fields.get("content-type", "").startswith("video/mp4")):
+            not fields.get("content-type", "").startswith(mime)):
         sys.exit(f"Проверка {url} не прошла (HTTP {status}). Проверь файл, CORS и публичный адрес.")
     return True
+
+
+def upload(path, key, mime):
+    print(f"Загружаю {path.name} ({path.stat().st_size / 1e6:.2f} МБ)", flush=True)
+    s3("put-object", "--key", key, "--body", str(path.resolve()), "--if-none-match", "*",
+       "--content-type", mime, "--cache-control", "public, max-age=31536000, immutable")
+
+
+def publish_assets(songs, check):
+    public = root / "public"
+    wasm = root / "node_modules/@mediapipe/tasks-vision/wasm/vision_wasm_module_internal.wasm"
+    files = [(public / "pose.task", "application/octet-stream"), (wasm, "application/wasm")]
+    for name in songs:
+        files.extend([(public / (name + ".json"), "application/json"),
+                      (public / (name + ".jpg"), "image/jpeg")])
+    existing = set()
+    if not check:
+        listing = s3("list-objects-v2", "--prefix", "assets/")
+        existing = {item["Key"] for item in listing.get("Contents", [])}
+
+    def publish_one(item):
+        path, mime = item
+        data = path.read_bytes()
+        digest = hashlib.sha256(data).hexdigest()
+        # Cloudflare caches .bin and .jpg by default. Keep the actual MIME type.
+        suffix = ".jpg" if mime == "image/jpeg" else ".bin"
+        key = f"assets/{digest}{suffix}"
+        if not check and key not in existing:
+            upload(path, key, mime)
+        if not verified(origin + "/" + key, len(data), hashlib.md5(data).hexdigest(), mime):
+            sys.exit(f"Нет на R2: {path.name}")
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        list(pool.map(publish_one, files))
+    print(f"Проверено файлов на R2: {len(files)}")
 
 
 def publish(path, objects):
@@ -61,9 +97,7 @@ def publish(path, objects):
         if (digest, size) in objects:
             key = objects[digest, size]
         else:
-            print(f"Загружаю {path.name} ({size / 1e6:.2f} МБ)", flush=True)
-            s3("put-object", "--key", key, "--body", str(path.resolve()), "--if-none-match", "*",
-               "--content-type", "video/mp4", "--cache-control", "public, max-age=31536000, immutable")
+            upload(path, key, "video/mp4")
             objects[digest, size] = key
     candidates = [key]
     if objects is None and path.parent == videos:
@@ -79,21 +113,25 @@ def publish(path, objects):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--check", action="store_true", help="Только проверить публичные файлы")
-    check = parser.parse_args().check
+    parser.add_argument("--assets", action="store_true", help="Модель, WASM, движения и обложки встроенных треков")
+    args = parser.parse_args()
+    check = args.check
     if not re.fullmatch(r"https://[a-zA-Z0-9.-]+", site):
         sys.exit("Укажи SITE_DOMAIN в .env")
     if not re.fullmatch(r"https://[a-zA-Z0-9.-]+", origin):
-        sys.exit("Укажи R2_PUBLIC_URL в .env.r2")
+        sys.exit("Укажи R2_PUBLIC_URL в .env")
     track = os.environ.get("TRACK")
     if track and not re.fullmatch(r"[a-zA-Z0-9_-]{1,90}", track):
         sys.exit("Недопустимый TRACK")
     songs = {s["id"]: s for s in json.loads((root / "songs.json").read_text())}
+    if not check and (not re.fullmatch(r"[a-f0-9]{32}", account) or not bucket):
+        sys.exit("Укажи R2_ACCOUNT_ID и R2_BUCKET в .env.r2")
+    if args.assets:
+        return publish_assets(songs, check)
     if track and track not in songs:
         songs[track] = json.loads((root / "outbox" / track / "song.json").read_text())
     objects = None
     if not check:
-        if not re.fullmatch(r"[a-f0-9]{32}", account) or not bucket:
-            sys.exit("Укажи R2_ACCOUNT_ID и R2_BUCKET в .env.r2")
         listing = s3("list-objects-v2", "--prefix", "videos/")
         objects = {(item["ETag"].strip('"'), item["Size"]): item["Key"]
                    for item in listing.get("Contents", []) if item["Key"].endswith(".mp4")}

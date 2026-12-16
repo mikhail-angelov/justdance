@@ -5,38 +5,74 @@ import wasmBinaryPath from '@mediapipe/tasks-vision/vision_wasm_module_internal.
 let model: PoseLandmarker
 let players = 0
 
-// Vite fingerprints the WASM filename only in production.
-const wasmUrl = import.meta.env.DEV ? wasmBinaryPath + '?v=' + import.meta.env.VITE_WASM_VERSION : wasmBinaryPath
-const assets = [wasmUrl, '/pose.task?v=' + import.meta.env.VITE_POSE_VERSION]
+const assets: {hash:string,size:number}[] = [import.meta.env.VITE_WASM, import.meta.env.VITE_POSE]
+// Cache by the local URL so a change of CDN never invalidates the browser cache.
+const wasmUrl = import.meta.env.DEV ? wasmBinaryPath + '?v=' + assets[0].hash.slice(0,16) : wasmBinaryPath
+const urls = [wasmUrl, '/pose.task?v=' + assets[1].hash.slice(0,16)]
   .map(path => new URL(path, self.location.href).href)
 
-async function loadModel(count: number) {
-  // Storage may be disabled or full. Recognition still works without it.
-  let cache: Cache | undefined
-  try { cache = await self.caches.open('move-pose') } catch {}
-  const cached = await Promise.all(assets.map(url => cache?.match(url).catch(() => undefined)))
-  const responses = await Promise.all(assets.map((url,i) => cached[i] ?? fetch(url)))
-  const sizes = responses.map(r => Number(r.headers.get('content-length')))
-  const total = sizes[0] + sizes[1]
-  let received = 0, progress = 0
-  const files = await Promise.all(responses.map(async response => {
-    if (!response.ok || !response.body) throw Error(response.url + ' HTTP ' + response.status)
+async function download(url: string, index: number, report: (bytes:number)=>void, mirror = false) {
+  const controller = new AbortController()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function resetTimeout() {
+    if (!mirror) return
+    clearTimeout(timer)
+    timer = setTimeout(()=>controller.abort(),5000)
+  }
+  resetTimeout()
+  try {
+    const response = await fetch(url,{signal:controller.signal})
+    if (!response.ok || !response.body) throw Error(url + ' HTTP ' + response.status)
     const reader = response.body.getReader()
     const chunks: Uint8Array<ArrayBuffer>[] = []
+    let received = 0
     while (true) {
       const {done,value} = await reader.read()
       if (done) break
-      chunks.push(value)
+      resetTimeout()
       received += value.byteLength
-      if (sizes.every(Boolean)) {
-        const next = Math.min(94,Math.floor(received / total * 95))
-        if (next !== progress) {
-          progress = next
-          self.postMessage({progress})
-        }
+      if (received > assets[index].size) throw Error('Unexpected asset size')
+      chunks.push(value)
+      report(received)
+    }
+    const file = new Blob(chunks,{type:response.headers.get('content-type') || ''})
+    if (mirror) {
+      const digest = await crypto.subtle.digest('SHA-256',await file.arrayBuffer())
+      const hash = Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('')
+      if (hash !== assets[index].hash) throw Error('Asset checksum mismatch')
+    }
+    return file
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+async function loadModel(count: number, origin: string) {
+  // Storage may be disabled or full. Recognition still works without it.
+  let cache: Cache | undefined
+  try { cache = await self.caches.open('move-pose') } catch {}
+  const cached = await Promise.all(urls.map(url => cache?.match(url).catch(() => undefined)))
+  const total = assets[0].size + assets[1].size
+  const received = [0,0]
+  let progress = 0
+  const files = await Promise.all(urls.map(async (url,i) => {
+    function report(bytes: number) {
+      received[i] = bytes
+      const next = Math.min(94,Math.floor((received[0]+received[1]) / total * 95))
+      if (next > progress) {
+        progress = next
+        self.postMessage({progress})
       }
     }
-    return new Blob(chunks,{type:response.headers.get('content-type') || ''})
+    if (cached[i]) {
+      report(assets[i].size)
+      return cached[i].blob()
+    }
+    if (origin) {
+      try { return await download(origin+'/assets/'+assets[i].hash+'.bin',i,report,true) }
+      catch { report(0) }
+    }
+    return download(url,i,report)
   }))
   self.postMessage({progress:95})
   const [wasm, task] = files
@@ -49,20 +85,20 @@ async function loadModel(count: number) {
     })
   } catch (error) {
     // A retry must not reuse a broken cached file.
-    if (cache) await Promise.allSettled(assets.map(url => cache.delete(url)))
+    if (cache) await Promise.allSettled(urls.map(url => cache.delete(url)))
     throw error
   } finally {
     URL.revokeObjectURL(binary)
   }
   if (cache && cached.some(response => !response)) {
     try {
-      for (const [i,url] of assets.entries()) {
+      for (const [i,url] of urls.entries()) {
         if (!cached[i]) await cache.put(url,new Response(files[i],{
           headers:{'Content-Length':String(files[i].size)},
         }))
       }
       for (const key of await cache.keys()) {
-        if (!assets.includes(key.url)) await cache.delete(key)
+        if (!urls.includes(key.url)) await cache.delete(key)
       }
     } catch (error) { console.warn('Не удалось сохранить модель в кэше',error) }
   }
@@ -75,7 +111,7 @@ self.onmessage = async ({ data }) => {
   const frame: ImageBitmap | undefined = data.frame
   try {
     if (!frame) {
-      if (!model) model = await loadModel(data.count)
+      if (!model) model = await loadModel(data.count,data.assetOrigin)
       else if (players !== data.count) await model.setOptions({numPoses:data.count})
       players = data.count
       self.postMessage({ready:players})
