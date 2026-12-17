@@ -8,6 +8,10 @@ services:
     expose:
       - "3000"
     labels:
+      monic.enabled: "true"
+      monic.check: "http"
+      monic.check_http_url: "https://${SITE_DOMAIN}"
+      monic.name: "${SITE_DOMAIN}"
       redoproxy.enabled: "true"
       redoproxy.domain: ${SITE_DOMAIN:?Set SITE_DOMAIN in .env}
       redoproxy.port: "3000"
