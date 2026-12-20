@@ -1,7 +1,7 @@
 import express, { type Request, type Response, type NextFunction } from 'express'
 import type { Song } from '../types.ts'
 import { validTrack } from '../track.ts'
-import { serveVideo, versioned } from './video.ts'
+import { cacheStatic, serveVideo, versioned } from './video.ts'
 import { rateLimit } from 'express-rate-limit'
 import { DatabaseSync } from 'node:sqlite'
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
@@ -94,6 +94,9 @@ export function createApi(assets = 'public') {
       const bytes = mirror?.video.match(/^https:\/\/[\w.-]+\/videos\/[^?#]+\.mp4\?v=(\d+)-[a-f0-9]{32}$/)?.[1]
       song.r2 = bytes && (!song.video || song.video.includes('?v='+bytes+'-')) ? mirror : undefined
       song.preview = versioned(join(videos,'previews',song.id+'.mp4'),'/videos/previews/'+song.id+'.mp4')
+      song.coverUrl = song.base
+        ? versioned(join(library,song.id,'cover.jpg'),song.base+'/cover.jpg')
+        : versioned(join(assets,song.id+'.jpg'),'/'+song.id+'.jpg')
       song.trackUrl = song.base
         ? versioned(join(library,song.id,'track.json'),song.base+'/track.json')
         : versioned(join(assets,song.id+'.json'),'/'+song.id+'.json')
@@ -102,11 +105,15 @@ export function createApi(assets = 'public') {
     return [...all.values()]
   }
 
-  app.use('/library', express.static(library, {index:false, fallthrough:false}))
-  app.use('/videos/previews', express.static(join(videos,'previews'), {index:false,fallthrough:false,maxAge:'1d'}))
+  app.use('/library', express.static(library, {index:false, fallthrough:false,setHeaders:cacheStatic}))
+  app.use('/videos/previews', express.static(join(videos,'previews'), {index:false,fallthrough:false,setHeaders:cacheStatic}))
   app.get('/videos/:id.mp4',serveVideo(videos))
   const api = express.Router()
   app.use('/api',api)
+  api.use((_req,res,next)=>{
+    res.set('Cache-Control','no-store')
+    next()
+  })
   api.get('/health', (req,res)=>{
     db.prepare('SELECT 1').get()
     res.sendStatus(204)
@@ -118,7 +125,6 @@ export function createApi(assets = 'public') {
       sameSite:'lax',maxAge:sessionTime})
   }
   api.use((req,res,next)=>{
-    res.set('Cache-Control','no-store')
     if (req.method !== 'GET' && (!req.is('application/json') || (req.headers.origin &&
         req.headers.origin !== req.protocol+'://'+req.headers.host))) return res.sendStatus(403)
     const cookie = req.headers.cookie?.match(/(?:^|; *)move_sid=([a-zA-Z0-9_-]{43})(?:;|$)/)?.[1]
@@ -135,16 +141,12 @@ export function createApi(assets = 'public') {
     }
     next()
   })
-  let catalogJson = '', expires = 0
   api.get('/catalog',(req,res)=>{
-    if (Date.now() < expires) return res.type('json').send(catalogJson)
     const popular = db.prepare("SELECT song,count(*) AS total FROM events WHERE action='start' GROUP BY song").all()
     const catalog = songs()
     const published = new Set(catalog.map(s=>s.id))
-    catalogJson = JSON.stringify({songs:catalog, popularity:Object.fromEntries(popular.filter(r=>published.has(String(r.song)))
+    res.json({songs:catalog, popularity:Object.fromEntries(popular.filter(r=>published.has(String(r.song)))
       .map(r=>[r.song,r.total]))})
-    expires = Date.now()+10000
-    res.type('json').send(catalogJson)
   })
   api.post('/events',limit(150,5),express.json({limit:'1kb'}),(req,res)=>{
     const {id, action} = req.body
@@ -240,7 +242,6 @@ export function createApi(assets = 'public') {
     if (!songs().some(s=>s.id===id) || !validSources(req.body) ||
         ![start,rutubeStart].every(n=>Number.isFinite(n) && n>=0 && n<=86400)) return res.sendStatus(400)
     db.prepare('INSERT OR REPLACE INTO sources VALUES (?,?)').run(id,JSON.stringify({youtube,rutube,rutubeKey,start,rutubeStart}))
-    expires = 0
     res.sendStatus(204)
   })
   api.use((req,res)=>res.sendStatus(404))

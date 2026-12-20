@@ -566,6 +566,7 @@ async function prepareCamera(id: number, resume = false) {
       el('#track-warning').textContent = 'Подсчёт возобновлён. Результат вне рейтинга.'
     } else {
       dispatch({type:'camera'})
+      clip.preload(state.song)
       showPositionHint()
       tick()
     }

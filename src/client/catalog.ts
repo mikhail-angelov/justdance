@@ -103,16 +103,18 @@ export function renderCatalog() {
     card.querySelector('.duration')!.textContent = seconds ? Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0') : ''
     const img = new Image()
     img.alt = ''
-    img.loading = 'lazy'
+    if (grid.childElementCount < 4) img.fetchPriority = 'high'
+    else if (grid.childElementCount >= 12) img.loading = 'lazy'
     if (!song.personal || song.youtube) {
       const local = song.personal ? 'https://i.ytimg.com/vi/'+song.youtube+'/hqdefault.jpg'
-        : song.base ? song.base+'/cover.jpg' : '/'+song.id+'.jpg'
+        : song.coverUrl || (song.base ? song.base+'/cover.jpg' : '/'+song.id+'.jpg')
+      // Reuse the catalog connection instead of waiting for a slow CDN handshake.
       const mirror = trackAsset(song,'jpg')
       img.onerror = () => {
-        if (mirror && img.src === mirror) img.src = local
+        if (mirror && img.src !== mirror) img.src = mirror
         else img.remove()
       }
-      img.src = mirror || local
+      img.src = local
       card.prepend(img)
     }
     const url = song.r2?.preview || song.preview

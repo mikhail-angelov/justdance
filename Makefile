@@ -54,3 +54,15 @@ deploy-videos:
 	bash scripts/deploy.sh videos
 password:
 	@cat "$${MOVE_DATA:-$$HOME/.local/share/move-party}/admin-password"
+
+.PHONY: clean-videos publish-clean
+local/batch/yolo11n-seg.onnx:
+	mkdir -p local/batch
+	cd local/batch && curl -fsSL --retry 3 https://huggingface.co/Ultralytics/YOLO11/resolve/main/yolo11n-seg.pt -o yolo11n-seg.pt
+	cd local/batch && echo '55ed65c56c91713d23e8402371c6c49a6fd84f257f7dce452e8d70e41dcbe152  yolo11n-seg.pt' | shasum -a 256 -c -
+	cd local/batch && uv run --python 3.12 --no-project --with ultralytics==8.4.249 --with onnx --with onnxruntime python -c "from ultralytics import YOLO; YOLO('yolo11n-seg.pt').export(format='onnx', imgsz=(224,384), simplify=False, opset=17)"
+
+clean-videos: local/batch/yolo11n-seg.onnx
+	uv run --python 3.12 scripts/clean.py
+publish-clean:
+	python3 scripts/publish_clean.py

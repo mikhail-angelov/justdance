@@ -22,6 +22,6 @@ export function serveSite(app: Express) {
   for (const file of ['index.html','robots.txt','sitemap.xml']) {
     const body = render(readFileSync('dist/'+file,'utf8'))
     const paths = file==='index.html' ? ['/','/index.html'] : ['/'+file]
-    app.get(paths,(_req,res)=>res.type(file).send(body))
+    app.get(paths,(_req,res)=>res.set('Cache-Control','public, max-age=300').type(file).send(body))
   }
 }

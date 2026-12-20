@@ -1,13 +1,27 @@
 import type { Request, Response } from 'express'
 import { statSync, type Stats } from 'node:fs'
 import { open } from 'node:fs/promises'
+import type { ServerResponse } from 'node:http'
 import { join } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { setTimeout as sleep } from 'node:timers/promises'
 
-const bytesPerSecond = 500_000 // 4 Mbit/s per response
-const startupBytes = 768 * 1024
+// The cleaned clips average up to 4.2 Mbit/s. Leave room to refill after a stall.
+const bytesPerSecond = 1_500_000 // 12 Mbit/s per response
+const startupBytes = 5 * 1024 * 1024
 const version = (file: Stats) => file.size+'-'+Math.trunc(file.mtimeMs)
+const immutable = 'public, max-age=31536000, immutable'
+
+export function cacheStatic(res: ServerResponse, path: string, file: Stats) {
+  const tag = new URLSearchParams(res.req.url?.split('?')[1]).get('v')
+  if (tag === version(file) || (path.endsWith('/pose.task') && tag && /^[a-f0-9]{16}$/.test(tag))) {
+    res.setHeader('Cache-Control',immutable)
+  } else if (/\.(png|svg)$/.test(path)) {
+    res.setHeader('Cache-Control','public, max-age=86400')
+  } else {
+    res.setHeader('Cache-Control','no-cache')
+  }
+}
 
 export function versioned(path: string, url: string) {
   const file = statSync(path,{throwIfNoEntry:false})
@@ -28,7 +42,7 @@ export function serveVideo(directory: string) {
       const tag = version(info)
       res.set({
         'Content-Type':'video/mp4', 'Accept-Ranges':'bytes', ETag:'"'+tag+'"',
-        'Cache-Control':req.query.v === tag ? 'public, max-age=31536000, immutable' : 'no-cache',
+        'Cache-Control':req.query.v === tag ? immutable : 'no-cache',
         'Last-Modified':info.mtime.toUTCString(),
       })
       if (req.fresh) return res.status(304).end()
@@ -46,8 +60,8 @@ export function serveVideo(directory: string) {
       if (req.method === 'HEAD') return res.end()
       const stream = file.createReadStream({start,end,autoClose:false})
       await pipeline(stream, async function* (chunks, {signal} = {}) {
-        // Let the player start immediately. Never accumulate credit during a pause.
-        let burst = start === 0 ? startupBytes : 0
+        // Also fill the buffer quickly when resuming from a byte range.
+        let burst = startupBytes
         for await (const chunk of chunks) {
           const free = Math.min(burst,chunk.length)
           burst -= free

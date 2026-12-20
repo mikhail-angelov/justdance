@@ -35,6 +35,8 @@ export function playback(finish: () => void, failed: (message: string) => void, 
   let available: Provider[] = []
   let files: string[] = []
   let fileIndex = 0
+  let preloaded: Song | undefined
+  let retried = false
   const errors = new Map<Provider,string>()
   let lastTime = 0
 
@@ -57,7 +59,7 @@ export function playback(finish: () => void, failed: (message: string) => void, 
   function armTimeout(ms = 12000) {
     clearTimeout(deadline)
     if (!pausedByUser) deadline = window.setTimeout(()=>{
-      fallback(advanced ? 'воспроизведение зависло' : 'видео не запустилось за '+ms/1000+' с')
+      fallback(advanced ? 'воспроизведение зависло' : 'видео не запустилось за '+ms/1000+' с',true)
     },ms)
   }
 
@@ -66,6 +68,7 @@ export function playback(finish: () => void, failed: (message: string) => void, 
   }
   function close() {
     request++
+    preloaded = undefined
     clearTimeout(deadline)
     cancelAnimationFrame(animation)
     playing = false
@@ -85,10 +88,15 @@ export function playback(finish: () => void, failed: (message: string) => void, 
     notice.textContent = ''
     report.hidden = true
   }
-  function fallback(reason:string) {
+  function fallback(reason:string, retry=false) {
     const time = advanced ? Math.max(position,0) : resumeAt
     if (current==='Сервер' && fileIndex+1 < files.length) {
       void start(current,time,fileIndex+1)
+      return
+    }
+    if (current==='Сервер' && retry && !retried) {
+      retried = true
+      void start(current,time,fileIndex)
       return
     }
     errors.set(current,reason)
@@ -193,14 +201,33 @@ export function playback(finish: () => void, failed: (message: string) => void, 
     }
   })
 
-  async function start(provider:Provider, time:number, index=0) {
+  function prepare(next:Song) {
     close()
+    files = [next.r2?.video,next.video,next.local].filter((url): url is string => !!url)
+    fileIndex = 0
+    retried = false
+  }
+  function preload(next:Song) {
+    prepare(next)
+    if (!files.length) return
+    preloaded = next
+    video.preload = 'auto'
+    video.onerror = () => {
+      if (fileIndex+1 < files.length) video.src = files[++fileIndex]
+    }
+    video.src = files[0]
+  }
+
+  async function start(provider:Provider, time:number, index=0) {
+    const file = provider==='Сервер' ? files[index] : undefined
+    const reuse = file && preloaded===song && !video.error
+    if (!reuse) close()
+    preloaded = undefined
     current=provider
     const id=request
     lastTime=resumeAt=position=time
     advanced=false
     fileIndex = index
-    const file = provider==='Сервер' ? files[index] : undefined
     offset = provider==='Rutube' ? song.rutubeStart ?? song.start : song.start
     if (file && (file!==song.local || !song.original)) offset = 0
     source.hidden=false
@@ -214,25 +241,33 @@ export function playback(finish: () => void, failed: (message: string) => void, 
       video.controls=!isDance()
       video.onpause=()=>{ if (advanced && !video.error) clearTimeout(deadline) }
       video.onplay=()=>armTimeout()
-      video.onloadedmetadata=()=>{
+      const ready=()=>{
+        video.onloadedmetadata=null
         if (time+offset>=video.duration) return fallback('ролик короче выбранного фрагмента')
         if (!song.duration) duration=video.duration-offset
-        video.currentTime=time+offset
-        play()
+        if (time+offset>0) video.currentTime=time+offset
+        if (!pausedByUser) play()
       }
       video.onerror=async()=>{
+        if (pausedByUser) {
+          pending ??= current
+          return
+        }
         const code = video.error?.code || 0
         let reason = fileErrors[code] || 'видео недоступно'
-        if (fileIndex+1===files.length && (code===4 || code===2)) {
+        const network = code===4 || code===2
+        if (fileIndex+1===files.length && network && retried) {
           try {
             const r = await fetch(file,{method:'HEAD',signal:AbortSignal.timeout(2500)})
             if (!r.ok) reason = (r.status===404 ? 'файл не найден' : 'ошибка загрузки')+' (HTTP '+r.status+')'
           } catch { reason = 'нет ответа при проверке файла' }
         }
-        if (id===request) fallback(reason)
+        if (id===request) fallback(reason,network)
       }
       video.onended=ended
-      video.src=file
+      if (!reuse) video.src=file
+      if (video.readyState>=1) ready()
+      else video.onloadedmetadata=ready
       return
     }
     if (!errors.size) notice.textContent='Подключаем '+provider+'…'
@@ -308,7 +343,7 @@ export function playback(finish: () => void, failed: (message: string) => void, 
     }
   }
   async function open(next:Song,onStart:()=>void) {
-    close()
+    if (preloaded!==next) prepare(next)
     const id=request
     song=next
     firstPlay=onStart
@@ -317,7 +352,6 @@ export function playback(finish: () => void, failed: (message: string) => void, 
     available=[]
     errors.clear()
     report.open = false
-    files = [song.r2?.video,song.video,song.local].filter((url): url is string => !!url)
     if (files.length) available.push('Сервер')
     if (song.youtube) available.push('YouTube')
     if (song.rutube) available.push('Rutube')
@@ -334,10 +368,10 @@ export function playback(finish: () => void, failed: (message: string) => void, 
       if (id!==request) return
       if (!yt && ru) available.splice(0,2,'Rutube','YouTube')
     }
-    start(available[0],0)
+    start(available[0],0,fileIndex)
   }
   return {
-    open,close,play,
+    open,close,play,preload,
     syncControls() {
       if (!video.hidden) video.controls=!isDance()
     },
