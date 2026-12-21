@@ -16,11 +16,13 @@
     "express": "^5.3.0",
     "express-rate-limit": "^8.7.6",
     "idb-keyval": "^6.3.0",
-    "lucide": "^1.91.0"
+    "lucide": "^1.91.0",
+    "nodemailer": "^10.6.10"
   },
   "devDependencies": {
     "@types/express": "^5.0.6",
     "@types/node": "^26.6.12",
+    "@types/nodemailer": "^8.0.2",
     "@types/youtube": "^0.3.0",
     "typescript": "^7.0.2",
     "vite": "^8.4.3"

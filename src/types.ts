@@ -8,3 +8,6 @@ export type Song = {
 type Point = [number, number, number]
 export type Pose = Point[]
 export type Track = { fps: number, frames: (Pose | null)[], extras?: Pose[][] }
+
+export type HighScore = {name:string, points:number, virtual?:boolean, slot?:number}
+export type Standings = {leader:HighScore, total:number, cutoff:number, bestRank?:number}

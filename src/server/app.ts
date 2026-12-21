@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { createApi } from './api.ts'
 import { Catalog } from './catalog.ts'
 import { Database } from './database.ts'
+import { startDigest } from './digest.ts'
 import { R2 } from './r2.ts'
 import { serveSite } from './site.ts'
 import { cacheStatic } from './video.ts'
@@ -35,5 +36,6 @@ export function createApp(env:NodeJS.ProcessEnv, assets='dist', dev=false) {
     app.use(express.static(assets,{setHeaders:cacheStatic}))
     app.use('/local',express.static('local',{index:false}))
   }
-  return {app,close:()=>db.close()}
+  const stopDigest = production && !dev ? startDigest(db,env) : undefined
+  return {app,close:()=>{ stopDigest?.(); db.close() }}
 }

@@ -24,6 +24,14 @@ export class Database {
         email TEXT NOT NULL, message TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS events (song TEXT, session TEXT, action TEXT, created TEXT DEFAULT CURRENT_TIMESTAMP);
       CREATE INDEX IF NOT EXISTS song_events ON events(song,action);
+      CREATE TABLE IF NOT EXISTS high_scores (
+        song TEXT NOT NULL, player BLOB NOT NULL, name TEXT NOT NULL, points INTEGER NOT NULL,
+        UNIQUE(song,player));
+      CREATE TABLE IF NOT EXISTS score_queue (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, created TEXT DEFAULT CURRENT_TIMESTAMP,
+        song TEXT NOT NULL, player BLOB NOT NULL, name TEXT NOT NULL, points INTEGER NOT NULL,
+        UNIQUE(song,player));
+      CREATE TABLE IF NOT EXISTS score_digest (id INTEGER PRIMARY KEY, day TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS sources (id TEXT PRIMARY KEY, data TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS catalog (id TEXT PRIMARY KEY, data TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS track_assets (name TEXT PRIMARY KEY, body BLOB NOT NULL);`)
@@ -70,6 +78,65 @@ export class Database {
 
   popularity() {
     return this.sql.prepare("SELECT song,count(*) AS total FROM events WHERE action='start' GROUP BY song").all()
+  }
+
+  highScores(song?:string) {
+    return this.sql.prepare('SELECT song,player,name,points FROM high_scores ' +
+      (song ? 'WHERE song=? ' : '') + 'ORDER BY song,points DESC,rowid')
+      .all(...(song ? [song] : [])) as {song:string, player:Uint8Array, name:string, points:number}[]
+  }
+
+  pendingScore(song:string,player:Uint8Array) {
+    const row = this.sql.prepare('SELECT points FROM score_queue WHERE song=? AND player=?').get(song,player)
+    return row ? Number(row.points) : 0
+  }
+
+  queueScore(song:string, player:Uint8Array, name:string, points:number) {
+    const previous = this.pendingScore(song,player)
+    if (previous>points) return 'lower'
+    if (!previous && this.queueSize()>=maxEntries) return 'full'
+    // A replacement gets a fresh ID so a stale approval cannot accept an unseen name.
+    this.sql.prepare('INSERT OR REPLACE INTO score_queue(song,player,name,points) VALUES (?,?,?,?)')
+      .run(song,player,name,points)
+    return 'queued'
+  }
+
+  moderateScore(id:number, approve:boolean) {
+    const db = this.sql
+    db.exec('BEGIN IMMEDIATE')
+    try {
+      if (approve) db.prepare(`INSERT INTO high_scores(song,player,name,points)
+        SELECT song,player,name,points FROM score_queue WHERE id=?
+        ON CONFLICT(song,player) DO UPDATE SET name=excluded.name,points=excluded.points
+        WHERE excluded.points>high_scores.points`).run(id)
+      const {changes} = db.prepare('DELETE FROM score_queue WHERE id=?').run(id)
+      db.exec('COMMIT')
+      return changes>0
+    } catch (error) {
+      db.exec('ROLLBACK')
+      throw error
+    }
+  }
+
+  queueSize() {
+    return Number(this.sql.prepare('SELECT count(*) AS total FROM score_queue').get()!.total)
+  }
+
+  claimDigest(day:string) {
+    return this.sql.prepare(`INSERT INTO score_digest(id,day) VALUES(1,?)
+      ON CONFLICT(id) DO UPDATE SET day=excluded.day WHERE score_digest.day<excluded.day`).run(day).changes>0
+  }
+
+  retryDigest(day:string) {
+    this.sql.prepare('DELETE FROM score_digest WHERE day=?').run(day)
+  }
+
+  completedDance(song:string, session:string, points:number) {
+    const [end,start] = this.sql.prepare(`SELECT action,unixepoch(created) AS time FROM events
+      WHERE song=? AND session=? ORDER BY rowid DESC LIMIT 2`).all(song,session)
+    // At most 100 points per half-second. Allow for buffering of the start event.
+    return end?.action==='finish' && start?.action==='start' &&
+      points <= (Number(end.time)-Number(start.time)+5)*200
   }
 
   event(id:string, session:string, action:string) {
@@ -139,6 +206,7 @@ export class Database {
     const rows = this.sql.prepare("SELECT id,song,status,created,track IS NOT NULL AS processed FROM submissions ORDER BY status='rejected',id DESC LIMIT 1000").all()
     const stats = this.sql.prepare("SELECT song, sum(action='start') starts, sum(action='finish') finishes, sum(action='preview') previews, count(distinct session) visitors FROM events GROUP BY song ORDER BY starts DESC LIMIT 100").all()
     const messages = this.sql.prepare('SELECT id,created,email,message FROM support ORDER BY id DESC').all()
-    return {rows:rows.map(row=>({...row,song:JSON.parse(String(row.song))})),stats,messages}
+    const scores = this.sql.prepare('SELECT id,song,name,points,created FROM score_queue ORDER BY id').all()
+    return {rows:rows.map(row=>({...row,song:JSON.parse(String(row.song))})),stats,messages,scores}
   }
 }

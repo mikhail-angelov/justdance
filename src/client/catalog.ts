@@ -1,38 +1,10 @@
 import type { Song } from '../types'
-import { suggestTitle, trackAsset, songs, refresh, lastPlay, popularity, addSong, removeSong } from './library'
+import { suggestTitle, songs, refresh, lastPlay, popularity, addSong, removeSong } from './library'
 import { createIcons, Play, Trash2 } from 'lucide'
+import { songCover, visibleCovers } from './covers'
+import { scoreBadge, restoreBadges } from './hall'
 const sound = document.querySelector<HTMLButtonElement>('#sound')!
 const previews = new Map<string, HTMLVideoElement>()
-// Start the timeout only when a lazy image is actually in view.
-const visibleCovers = new IntersectionObserver(entries=>{
-  for (const {target,isIntersecting} of entries) {
-    if (!isIntersecting) continue
-    const img = target as HTMLImageElement
-    visibleCovers.unobserve(img)
-    if (!img.complete) watchCover(img)
-  }
-})
-
-function watchCover(img:HTMLImageElement) {
-  const src = img.src
-  window.setTimeout(()=>{
-    if (img.isConnected && !img.complete && img.src===src) useBackup(img)
-  },img.dataset.s3 ? 2500 : 4000)
-}
-
-function useBackup(img:HTMLImageElement) {
-  if (img.dataset.s3) {
-    img.src = img.dataset.s3
-    delete img.dataset.s3
-    watchCover(img)
-    return
-  }
-  const url = img.dataset.backup
-  if (!url) return img.remove()
-  delete img.dataset.backup
-  img.src = url
-}
-
 let active: HTMLVideoElement | undefined
 let preparing = false
 let hoverTimer = 0
@@ -150,25 +122,10 @@ export function renderCatalog() {
     card.querySelector('b')!.textContent = song.title
     card.querySelector('.details span')!.textContent = song.artist
     card.querySelector('.difficulty')!.textContent = [UI.freestyle,UI.easy,UI.medium,UI.hard][song.level]
+    if (!song.personal) card.append(scoreBadge(song.id))
     const seconds = Math.round(song.duration)
     card.querySelector('.duration')!.textContent = seconds ? Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0') : ''
-    const img = new Image()
-    img.alt = ''
-    if (grid.childElementCount < 4) img.fetchPriority = 'high'
-    else if (grid.childElementCount >= 12) img.loading = 'lazy'
-    if (!song.personal || song.youtube) {
-      const local = song.personal ? 'https://i.ytimg.com/vi/'+song.youtube+'/hqdefault.jpg'
-        : song.coverUrl || (song.base ? song.base+'/cover.jpg' : '/'+song.id+'.jpg')
-      const asset = trackAsset(song,'jpg')
-      if (asset) {
-        img.dataset.s3 = asset.s3
-        img.dataset.backup = local
-        visibleCovers.observe(img)
-      }
-      img.onerror = () => useBackup(img)
-      img.src = asset?.cdn || local
-      card.prepend(img)
-    }
+    if (!song.personal || song.youtube) card.prepend(songCover(song,grid.childElementCount))
     const url = song.r2?.preview || song.preview
     if (url) {
       const video = document.createElement('video')
@@ -290,6 +247,7 @@ export function catalog(launch: (song: Song) => void) {
   async function reload() {
     note.textContent = await refresh()
     renderCatalog()
+    restoreBadges()
   }
   window.addEventListener('catalogchange',reload)
   return reload()

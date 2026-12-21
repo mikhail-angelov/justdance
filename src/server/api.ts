@@ -7,6 +7,7 @@ import { cacheStatic, serveVideo } from './video.ts'
 import { rateLimit } from 'express-rate-limit'
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import { join } from 'node:path'
+import { board, flaggedName, validName } from './scores.ts'
 
 declare module 'express-serve-static-core' {
   interface Request {
@@ -119,6 +120,51 @@ export function createApi({db,catalog,r2,paths,password,production,behindProxy}:
     if (req.acceptsEncodings('gzip','identity')==='gzip') return res.set('Content-Encoding','gzip').send(gzip)
     res.send(json)
   })
+  api.use('/scores',limit(90,5),express.json({limit:'1kb'}),(req,res,next)=>{
+    const keys = req.body?.keys ?? []
+    if (!Array.isArray(keys) || keys.length>2 || keys.some(k=>k!==null &&
+        (typeof k!=='string' || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(k)))) {
+      return res.status(400).json({error:'badRequest'})
+    }
+    res.locals.players = keys.map(k=>k && digest(k))
+    next()
+  })
+  api.post('/scores/board',(req,res)=>{
+    const {id} = req.body ?? {}
+    const songs = catalog.get().songs.filter(song=>song.duration>0)
+    if (id!==undefined) {
+      const song = songs.find(s=>s.id===id)
+      if (!song) return res.sendStatus(404)
+      const players:(Buffer|null)[] = res.locals.players
+      const pending = players.map(player=>player ? db.pendingScore(id,player) : 0)
+      return res.json({...board(song,db.highScores(id),players),pending})
+    }
+    const scores = new Map<string,ReturnType<typeof db.highScores>>()
+    for (const row of db.highScores()) {
+      if (!scores.has(row.song)) scores.set(row.song,[])
+      scores.get(row.song)!.push(row)
+    }
+    res.json(Object.fromEntries(songs.map(song=>[song.id,
+      board(song,scores.get(song.id) ?? [],res.locals.players).summary])))
+  })
+  api.post('/scores',limit(20,5),(req,res)=>{
+    const {id,slot,points} = req.body ?? {}
+    const name = typeof req.body?.name==='string' ? req.body.name.trim() : ''
+    const song = catalog.get().songs.find(s=>s.id===id)
+    const players = res.locals.players
+    if (!song || (slot!==0 && slot!==1) || !players[slot] || !Number.isSafeInteger(points) ||
+        points<=0 || points>Math.floor(song.duration*2)*100) return res.status(400).json({error:'badRequest'})
+    if (!validName(name)) return res.status(400).json({error:'invalidName'})
+    if (!db.completedDance(song.id,req.sid,points)) return res.status(403).json({error:'unconfirmedDance'})
+    const {rows,summary} = board(song,db.highScores(id),players)
+    if (points<summary.cutoff || rows.some(row=>row.slot===slot && row.points>=points)) {
+      return res.status(409).json({error:'scoreChanged'})
+    }
+    const result = db.queueScore(id,players[slot],name,points)
+    if (result==='full') return res.status(507).json({error:'scoreUnavailable'})
+    if (result==='lower') return res.status(409).json({error:'scoreChanged'})
+    res.sendStatus(202)
+  })
   api.post('/media',limit(120,5),express.json({limit:'1kb'}),(req,res)=>{
     const {id,kind,offset,status,retries,position,buffer,ready,code,waitMs} = req.body ?? {}
     if (typeof id!=='string' || !safeId.test(id) ||
@@ -176,7 +222,16 @@ export function createApi({db,catalog,r2,paths,password,production,behindProxy}:
     res.sendStatus(204)
   })
   api.get('/admin/review',(req,res)=>{
-    res.json({...db.review(),songs:catalog.get().songs})
+    const {scores,...review} = db.review()
+    res.json({...review,songs:catalog.get().songs,scores:scores.map(score=>({
+      ...score,flagged:flaggedName(String(score.name))
+    }))})
+  })
+  api.post('/admin/scores',(req,res)=>{
+    const {id,approve} = req.body ?? {}
+    if (!Number.isSafeInteger(id) || typeof approve!=='boolean') return res.sendStatus(400)
+    if (!db.moderateScore(id,approve)) return res.status(409).json({error:'reviewChanged'})
+    res.sendStatus(204)
   })
   api.post('/admin/support/delete',(req,res)=>{
     const id = req.body?.id

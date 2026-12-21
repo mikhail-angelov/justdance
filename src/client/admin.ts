@@ -14,6 +14,7 @@ const button = (text: string, click: () => void) => {
 type Submission = { id:number, processed:boolean, song:Song, status:string, created:string }
 type Stat = { song:string, starts:number, finishes:number, previews:number, visitors:number }
 type SupportMessage = { id:number, created:string, email:string, message:string }
+type PendingScore = { id:number, created:string, song:string, name:string, points:number, flagged:boolean }
 function login() {
   content.innerHTML = `<form><label>${UI.password}<input required type="password" autocomplete="current-password"></label><output></output><button class="primary">${UI.login}</button></form>`
   const input = content.querySelector('input')!
@@ -55,13 +56,53 @@ function inbox(messages: SupportMessage[]) {
   return list
 }
 
+function scoreQueue(scores:PendingScore[], songs:Song[]) {
+  const list = document.createElement('details')
+  const heading = document.createElement('summary')
+  let count = scores.length
+  heading.textContent = UI.scoreQueue+count
+  list.open = count>0
+  list.append(heading)
+  for (const score of scores) {
+    const box = document.createElement('section')
+    box.className = 'submission'
+    const name = document.createElement('b')
+    name.textContent = score.name+' · '+score.points.toLocaleString(UI.lang)+UI.pts
+    const details = document.createElement('small')
+    details.textContent = (songs.find(s=>s.id===score.song)?.title || score.song)+' · '+score.created+' UTC'
+    box.append(name,details)
+    if (score.flagged) {
+      const flag = document.createElement('mark')
+      flag.textContent = UI.scoreFlag
+      box.append(flag)
+    }
+    for (const approve of [true,false]) {
+      box.append(button(approve ? UI.approveScore : UI.reject,async()=>{
+        box.inert = true
+        try {
+          await post('admin/scores',{id:score.id,approve})
+          box.remove()
+          heading.textContent = UI.scoreQueue+(--count)
+        } catch (error) {
+          box.inert = false
+          alert((error as Error).message)
+        }
+      }))
+    }
+    list.append(box)
+  }
+  return list
+}
+
 async function review() {
   const response = await fetch('/api/admin/review')
   if (response.status === 401) return login()
   if (!response.ok) throw Error(UI.noAccess)
-  const {rows,stats,songs,messages}:{rows:Submission[],stats:Stat[],songs:Song[],messages:SupportMessage[]} = await response.json()
+  const {rows,stats,songs,messages,scores}:{
+    rows:Submission[],stats:Stat[],songs:Song[],messages:SupportMessage[],scores:PendingScore[]
+  } = await response.json()
   content.innerHTML = `<h3>${UI.submissions}</h3>`
-  content.prepend(inbox(messages))
+  content.prepend(scoreQueue(scores,songs),inbox(messages))
   if (!rows.length) content.append(UI.noSubmissions)
   for (const row of rows) {
     const box = document.createElement('section')
@@ -147,10 +188,12 @@ async function review() {
   }
   content.append(button(UI.logout,async()=>{ await post('admin/logout',{}); panel.close() }))
 }
-document.querySelector<HTMLButtonElement>('#admin')!.onclick = () => {
+const admin = document.querySelector<HTMLButtonElement>('#admin')!
+admin.onclick = () => {
   stopSample()
   content.textContent = UI.loading
   panel.showModal()
   review().catch(()=>{ content.textContent = UI.offline })
 }
+if (location.hash==='#moderation') admin.click()
 document.querySelectorAll<HTMLButtonElement>('.dismiss').forEach(b=>b.onclick=()=>b.closest('dialog')!.close())

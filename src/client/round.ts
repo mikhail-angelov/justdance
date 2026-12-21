@@ -25,10 +25,9 @@ export class Round {
   finish(track: Track | null, duration: number, active: boolean, interrupted: boolean) {
     if (active) this.update(track,duration,[])
     const partial = interrupted || this.start > duration/2
-    const results = this.players.filter(({score})=>score.visibleSeconds >= .5)
-      .map(({name,score})=>({
-        name, points:score.points, best:score.best, rating:Math.floor(this.rating(score.points,duration)),
-      })).sort((a,b)=>b.points-a.points)
+    const results = this.players.flatMap(({name,score},slot)=>score.visibleSeconds < .5 ? [] : [{
+      slot, name, points:score.points, best:score.best, rating:Math.floor(this.rating(score.points,duration)),
+    }]).sort((a,b)=>b.points-a.points)
     return {results,partial,duo:this.players.length===2}
   }
 }

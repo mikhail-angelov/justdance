@@ -5,6 +5,7 @@ import './style.css'
 import { createElement, createIcons, Music2, Plus, LockKeyhole, ScanLine, PersonStanding, Video, Trophy, CircleHelp, MessageCircle, Maximize, Minimize, Volume2, VolumeX, UserRound, UsersRound, Play, CirclePlay, Pause, X } from 'lucide'
 import { playback } from './playback'
 import { catalog, renderCatalog, playSetupSample, stopSample } from './catalog'
+import { showHall, showPlaces } from './hall'
 import { assetOrigin, songs, loadTrack, event, read, post } from './library'
 import { unlockSound, celebrate, countdownBurst, resultStars, stopEffects } from './effects'
 import './admin'
@@ -248,8 +249,34 @@ function list(rows: Result[]) {
     content.append(row)
   })
 }
-el('#ranking').onclick = () => {
+el('#ranking').onclick = () => showRecords()
+function showRecords(selected?:Song) {
   show(UI.records)
+  const tabs = document.createElement('div')
+  tabs.className = 'score-tabs'
+  const mine = document.createElement('button')
+  const hall = document.createElement('button')
+  mine.textContent = UI.myRecords
+  hall.textContent = UI.hall
+  const panel = document.createElement('div')
+  tabs.append(mine,hall)
+  content.append(tabs,panel)
+  function choose(publicScores:boolean,song?:Song) {
+    mine.ariaPressed = String(!publicScores)
+    hall.ariaPressed = String(publicScores)
+    panel.replaceChildren()
+    if (publicScores) void showHall(panel,s=>{
+      if (!state.players) mode(1)
+      selectSong(s)
+    },song)
+    else showPersonal(panel)
+  }
+  mine.onclick = () => choose(false)
+  hall.onclick = () => choose(true)
+  choose(!!selected,selected)
+}
+
+function showPersonal(panel:HTMLElement) {
   const top = songs.flatMap(song => {
     const solo = read<number|null>(soloKey(song),null)
     const duo = records(song)[0]
@@ -258,7 +285,7 @@ el('#ranking').onclick = () => {
     return [{song, solo, duo, score:Math.max(solo ?? 0,duoStars)}]
   }).sort((a,b)=>b.score-a.score || a.song.title.localeCompare(b.song.title,UI.lang)).slice(0,10)
   if (!top.length) {
-    content.textContent = UI.firstScore
+    panel.textContent = UI.firstScore
     return
   }
   const ranking = document.createElement('ol')
@@ -275,7 +302,7 @@ el('#ranking').onclick = () => {
     row.append(title,stars(score),details)
     ranking.append(row)
   }
-  content.append(ranking)
+  panel.append(ranking)
 }
 function finish() {
   const {song:selected, round, track, interruptedAt} = state
@@ -302,6 +329,7 @@ function finish() {
     showSoloResult(results[0])
     try { localStorage.setItem(soloKey(selected), String(Math.max(earned,read(soloKey(selected),0)))) }
     catch { content.append(UI.scoreStorage) }
+    void showPlaces(content,selected,results,()=>showRecords(selected))
     return
   }
   show(results[0].points === results[1].points ? UI.tie : UI.results, true)
@@ -310,6 +338,7 @@ function finish() {
     const best = [...records(selected), ...results].sort((a,b)=>b.rating-a.rating || b.points-a.points)
     localStorage.setItem(duoKey(selected), JSON.stringify(best.slice(0,10)))
   } catch { content.append(UI.scoreStorage) }
+  void showPlaces(content,selected,results,()=>showRecords(selected))
 }
 
 function stopCamera() {

@@ -82,6 +82,11 @@ const apiErrors: Record<string,string> = {
   badPassword: UI.badPassword,
   clearQueue: UI.clearQueue,
   badRequest: UI.badRequest,
+  invalidName: UI.invalidName,
+  scoreChanged: UI.scoreChanged,
+  scoreUnavailable: UI.scoreUnavailable,
+  reviewChanged: UI.reviewChanged,
+  unconfirmedDance: UI.unconfirmedDance,
 }
 
 export async function post(url: string, body: unknown) {
@@ -90,6 +95,7 @@ export async function post(url: string, body: unknown) {
     const data = await r.json().catch(()=>({}))
     throw Error(apiErrors[data.error] || UI.offline)
   }
+  return r
 }
 export function event(song: Song, action: 'start'|'preview'|'finish'|'interrupted'|'untracked'|'failed'|'exit'|'pagehide') {
   if (action === 'start' || action === 'preview') {
