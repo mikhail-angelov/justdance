@@ -21,5 +21,6 @@ jobs:
           cache: npm
       - run: cp .env.example .env && docker compose config --quiet
       - run: npm ci
+      - run: npm test
       - run: npm audit --audit-level=high
       - run: make build

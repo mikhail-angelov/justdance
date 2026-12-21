@@ -10,7 +10,7 @@ export class Round {
 
   constructor(count: number, start: number) {
     this.start = start
-    this.players = (count === 1 ? ['Игрок'] : ['Левый','Правый']).map(name=>({name,score:new Score()}))
+    this.players = (count === 1 ? [UI.player] : [UI.left,UI.right]).map(name=>({name,score:new Score()}))
   }
 
   rating(points: number, duration: number) {

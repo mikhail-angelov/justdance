@@ -60,29 +60,50 @@ def upload(path, key, mime):
        "--content-type", mime, "--cache-control", "public, max-age=31536000, immutable")
 
 
+def publish_asset(path, mime, existing):
+    data = path.read_bytes()
+    digest = hashlib.sha256(data).hexdigest()
+    # Cloudflare caches .bin and .jpg by default. Keep the actual MIME type.
+    suffix = ".jpg" if mime == "image/jpeg" else ".bin"
+    key = f"assets/{digest}{suffix}"
+    if existing is not None and key not in existing:
+        upload(path, key, mime)
+    url = origin + "/" + key
+    if not verified(url, len(data), hashlib.md5(data).hexdigest(), mime):
+        sys.exit(f"Нет на R2: {path.name}")
+    return url
+
+
 def publish_assets(songs, check):
     public = root / "public"
     wasm = root / "node_modules/@mediapipe/tasks-vision/wasm/vision_wasm_module_internal.wasm"
-    files = [(public / "pose.task", "application/octet-stream"), (wasm, "application/wasm")]
-    for name in songs:
-        files.extend([(public / (name + ".json"), "application/json"),
-                      (public / (name + ".jpg"), "image/jpeg")])
-    existing = set()
+    files = [(public / "pose.task", "application/octet-stream", None), (wasm, "application/wasm", None)]
+    originals = videos.parent / "track-assets"
+    for name, song in songs.items():
+        files.extend([(originals / (name + ".json"), "application/json", song["trackUrl"]),
+                      (originals / (name + ".jpg"), "image/jpeg", song["coverUrl"])])
+    existing = None
     if not check:
         listing = s3("list-objects-v2", "--prefix", "assets/")
         existing = {item["Key"] for item in listing.get("Contents", [])}
 
     def publish_one(item):
-        path, mime = item
-        data = path.read_bytes()
-        digest = hashlib.sha256(data).hexdigest()
-        # Cloudflare caches .bin and .jpg by default. Keep the actual MIME type.
-        suffix = ".jpg" if mime == "image/jpeg" else ".bin"
-        key = f"assets/{digest}{suffix}"
-        if not check and key not in existing:
-            upload(path, key, mime)
-        if not verified(origin + "/" + key, len(data), hashlib.md5(data).hexdigest(), mime):
-            sys.exit(f"Нет на R2: {path.name}")
+        path, mime, reference = item
+        if not reference:
+            return publish_asset(path, mime, existing)
+        match = re.fullmatch(r"/track-assets/([a-f0-9]{64})\.(jpg|bin)", reference)
+        if not match:
+            sys.exit(f"{path.name}: неверная ссылка в songs.json")
+        key = "assets/" + reference.split("/")[-1]
+        if existing is not None and key not in existing:
+            if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != match[1]:
+                sys.exit(f"{path.name}: для восстановления нужен оригинал {path} с хешем из songs.json")
+            return publish_asset(path, mime, existing)
+        # A clean checkout contains only the object IDs. Verify the bytes from R2 itself.
+        url = origin + "/" + key
+        data = subprocess.check_output(["curl", "-fsS", "--max-time", "30", "--retry", "2", url])
+        if hashlib.sha256(data).hexdigest() != match[1] or not verified(url, len(data), hashlib.md5(data).hexdigest(), mime):
+            sys.exit(f"{path.name}: объект R2 не соответствует songs.json")
 
     with ThreadPoolExecutor(max_workers=4) as pool:
         list(pool.map(publish_one, files))

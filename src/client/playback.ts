@@ -8,16 +8,16 @@ const source = document.querySelector<HTMLElement>('#source')!
 const buttons = source.querySelectorAll('button')
 const notice = document.querySelector<HTMLElement>('#notice')!
 const report = document.querySelector<HTMLDetailsElement>('#source-report')!
-const providers = ['Сервер','YouTube','Rutube'] as const
+const providers = [UI.server,'YouTube','Rutube'] as const
 type Provider = typeof providers[number]
 const youtubeErrors: Record<number,string> = {
-  2:'неверный идентификатор ролика', 5:'ошибка воспроизведения HTML5',
-  100:'ролик удалён или закрыт для просмотра',
-  101:'встроенное воспроизведение недоступно', 150:'встроенное воспроизведение недоступно',
-  153:'плеер не смог определить сайт',
+  2:UI.badId, 5:UI.htmlError,
+  100:UI.removed,
+  101:UI.noEmbed, 150:UI.noEmbed,
+  153:UI.siteUnknown,
 }
 const fileErrors: Record<number,string> = {
-  1:'загрузка отменена', 2:'ошибка сети', 3:'не удалось декодировать видео', 4:'файл недоступен или формат не поддерживается',
+  1:UI.canceled, 2:UI.networkError, 3:UI.decodeError, 4:UI.formatError,
 }
 
 export function playback(finish: () => void, failed: (message: string) => void, isDance: () => boolean) {
@@ -36,16 +36,50 @@ export function playback(finish: () => void, failed: (message: string) => void, 
   let files: string[] = []
   let fileIndex = 0
   let preloaded: Song | undefined
-  let retried = false
+  const retryDelays = [500, 1500]
+  let retries = 0
   const errors = new Map<Provider,string>()
   let lastTime = 0
+  let waitingAt = 0
+
+  function mediaEvent(kind:string,offset=0,status=0) {
+    if (!song?.r2 || current!==UI.server || !files.some(file=>new URL(file,location.href).href===video.currentSrc)) return
+    let ahead = 0
+    for (let i=0;i<video.buffered.length;i++) {
+      if (video.buffered.start(i)<=video.currentTime && video.currentTime<=video.buffered.end(i)) {
+        ahead = video.buffered.end(i)-video.currentTime
+      }
+    }
+    const data = {id:song.id,kind,offset,status,retries,position:Math.floor(video.currentTime),
+      buffer:Math.round(ahead*10)/10,ready:video.readyState,code:video.error?.code || 0,
+      waitMs:waitingAt ? Math.round(performance.now()-waitingAt) : 0}
+    console.info('[video]',data)
+    if (!song.personal) {
+      void fetch('/api/media',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify(data),keepalive:true}).catch(()=>{})
+    }
+  }
+  navigator.serviceWorker?.addEventListener('message',e=>{
+    const data = e.data
+    if (data?.type!=='video-cache' || data.url!==video.currentSrc) return
+    if (data.kind==='resume' && !pausedByUser) armTimeout()
+    mediaEvent(data.kind,data.offset,data.status)
+  })
+  video.addEventListener('waiting',()=>{
+    if (!waitingAt && !pausedByUser) waitingAt=performance.now()
+  })
+  video.addEventListener('stalled',()=>mediaEvent('stalled'))
+  video.addEventListener('playing',()=>{
+    if (waitingAt && performance.now()-waitingAt>=500) mediaEvent('playing')
+    waitingAt=0
+  })
 
   function summary() {
     return providers.map(p=>{
       let state = errors.get(p)
-      if (!available.includes(p)) state = p==='Сервер' ? 'нет файла в каталоге' : 'нет ссылки'
-      else if (!state && current===p) state = advanced ? 'воспроизводится' : 'подключаем'
-      return p+' — '+(state || 'не проверяли')
+      if (!available.includes(p)) state = p===UI.server ? UI.noCatalogFile : UI.noLink
+      else if (!state && current===p) state = advanced ? UI.playing : UI.connecting
+      return p+' — '+(state || UI.unchecked)
     }).join('\n')
   }
   function showReport() {
@@ -53,13 +87,14 @@ export function playback(finish: () => void, failed: (message: string) => void, 
     const [provider,reason] = [...errors].at(-1)!
     report.hidden = false
     report.querySelector('summary')!.textContent = provider+' — '+reason+'. '+
-      (advanced ? 'Продолжаем через «' : 'Подключаем «')+current+'»'
+      (advanced ? UI.resumeVia : UI.connectVia)+current+UI.endQuote
     report.querySelector('p')!.textContent = summary()
   }
-  function armTimeout(ms = 12000) {
+  function armTimeout(ms = 15000) {
     clearTimeout(deadline)
+    if (current===UI.server && song.r2 && !advanced && fileIndex===0 && files.length>1) ms=5000
     if (!pausedByUser) deadline = window.setTimeout(()=>{
-      fallback(advanced ? 'воспроизведение зависло' : 'видео не запустилось за '+ms/1000+' с',true)
+      fallback(advanced ? UI.stalled : UI.startTimeout+ms/1000+UI.seconds,true)
     },ms)
   }
 
@@ -72,6 +107,7 @@ export function playback(finish: () => void, failed: (message: string) => void, 
     clearTimeout(deadline)
     cancelAnimationFrame(animation)
     playing = false
+    waitingAt = 0
     position = 0
     const old = player
     player = frame = undefined
@@ -90,25 +126,31 @@ export function playback(finish: () => void, failed: (message: string) => void, 
   }
   function fallback(reason:string, retry=false) {
     const time = advanced ? Math.max(position,0) : resumeAt
-    if (current==='Сервер' && fileIndex+1 < files.length) {
+    if (current===UI.server && fileIndex+1 < files.length) {
       void start(current,time,fileIndex+1)
       return
     }
-    if (current==='Сервер' && retry && !retried) {
-      retried = true
-      void start(current,time,fileIndex)
+    if (current===UI.server && retry && retries < retryDelays.length) {
+      mediaEvent('retry')
+      const delay = retryDelays[retries++]
+      close()
+      position = time
+      pending = current
+      notice.textContent = UI.reconnecting
+      deadline = window.setTimeout(()=>start(current,time,song.r2 ? 0 : fileIndex),delay)
       return
     }
+    if (current===UI.server) mediaEvent('exhausted')
     errors.set(current,reason)
     const next = available.find(p=>!errors.has(p))
     if (next) void start(next,time)
-    else failed('Не удалось воспроизвести «'+song.title+'».\n\n'+summary())
+    else failed(UI.cantPlay+song.title+UI.endTitle+summary())
   }
   function ended() {
     // A provider can report ENDED while loading. Allow for the last time update
     // arriving slightly before the end event, but never score a failed start.
     if (advanced && (!duration || position >= duration - 1)) finish()
-    else fallback('воспроизведение прервалось')
+    else fallback(UI.interrupted,true)
   }
   function watch() {
     if (!video.hidden && video.readyState >= 1) {
@@ -121,6 +163,7 @@ export function playback(finish: () => void, failed: (message: string) => void, 
     if (duration && position >= duration) return ended()
     if (playing && position > resumeAt && (!advanced || Math.abs(position-lastTime) >= .5)) {
       lastTime = position
+      if (position - resumeAt >= 5) retries = 0
       armTimeout()
       if (!advanced) {
         advanced = true
@@ -149,8 +192,8 @@ export function playback(finish: () => void, failed: (message: string) => void, 
       if (error.name === 'NotAllowedError') {
         clearTimeout(deadline)
         video.controls = true
-        notice.textContent = 'Нажми ▶ в плеере'
-      } else fallback('ошибка плеера ('+error.name+')')
+        notice.textContent = UI.pressPlay
+      } else fallback(UI.playerErrorOpen+error.name+')')
     })
   }
   function started() {
@@ -160,11 +203,11 @@ export function playback(finish: () => void, failed: (message: string) => void, 
   }
   function blocked() {
     if (pausedByUser) return
-    if (files.length && !errors.has('Сервер')) {
-      return fallback('автовоспроизведение заблокировано')
+    if (files.length && !errors.has(UI.server)) {
+      return fallback(UI.autoplay)
     }
     clearTimeout(deadline)
-    notice.textContent='Нажми ▶ в плеере '+current
+    notice.textContent=UI.pressProvider+current
   }
 
   window.addEventListener('message',e=>{
@@ -187,7 +230,7 @@ export function playback(finish: () => void, failed: (message: string) => void, 
         if (data?.state==='paused' || data?.state==='pause') {
           playing=false
           if (advanced) clearTimeout(deadline)
-          if (!pausedByUser) notice.textContent='Нажми ▶ в плеере Rutube'
+          if (!pausedByUser) notice.textContent=UI.pressRutube
         }
         if (data?.state==='stopped') ended()
         break
@@ -195,7 +238,7 @@ export function playback(finish: () => void, failed: (message: string) => void, 
       case 'player:error': {
         const code = String(data?.code ?? '').slice(0,20)
         const text = typeof data?.text==='string' && data.text.trim().slice(0,140)
-        fallback((text || 'ошибка плеера')+(code ? ' (код '+code+')' : ''))
+        fallback((text || UI.playerError)+(code ? UI.code+code+')' : ''))
         break
       }
     }
@@ -203,9 +246,12 @@ export function playback(finish: () => void, failed: (message: string) => void, 
 
   function prepare(next:Song) {
     close()
-    files = [next.r2?.video,next.video,next.local].filter((url): url is string => !!url)
+    files = next.r2 ? [next.r2.video] : [next.video,next.local].filter((url): url is string => !!url)
+    // On the first visit a service worker may not yet control the page.
+    const hash = next.r2?.video.match(/[?&]v=\d+-([a-f0-9]{32})(?:&|$)/)?.[1]
+    if (hash && !navigator.serviceWorker?.controller) files.push('/api/r2/'+hash)
     fileIndex = 0
-    retried = false
+    retries = 0
   }
   function preload(next:Song) {
     prepare(next)
@@ -216,14 +262,17 @@ export function playback(finish: () => void, failed: (message: string) => void, 
       if (fileIndex+1 < files.length) video.src = files[++fileIndex]
     }
     video.src = files[0]
+    // Start the service worker's read-ahead during the countdown, before play().
+    video.load()
   }
 
   async function start(provider:Provider, time:number, index=0) {
-    const file = provider==='Сервер' ? files[index] : undefined
+    const file = provider===UI.server ? files[index] : undefined
     const reuse = file && preloaded===song && !video.error
     if (!reuse) close()
     preloaded = undefined
     current=provider
+    if (reuse) mediaEvent('preload')
     const id=request
     lastTime=resumeAt=position=time
     advanced=false
@@ -235,7 +284,7 @@ export function playback(finish: () => void, failed: (message: string) => void, 
     online.hidden=!!file
     video.hidden=!online.hidden
     showReport()
-    armTimeout(file && file===song.r2?.video ? 6000 : 12000)
+    armTimeout()
     watch()
     if (file) {
       video.controls=!isDance()
@@ -243,7 +292,7 @@ export function playback(finish: () => void, failed: (message: string) => void, 
       video.onplay=()=>armTimeout()
       const ready=()=>{
         video.onloadedmetadata=null
-        if (time+offset>=video.duration) return fallback('ролик короче выбранного фрагмента')
+        if (time+offset>=video.duration) return fallback(UI.tooShort)
         if (!song.duration) duration=video.duration-offset
         if (time+offset>0) video.currentTime=time+offset
         if (!pausedByUser) play()
@@ -254,13 +303,13 @@ export function playback(finish: () => void, failed: (message: string) => void, 
           return
         }
         const code = video.error?.code || 0
-        let reason = fileErrors[code] || 'видео недоступно'
+        let reason = fileErrors[code] || UI.unavailable
         const network = code===4 || code===2
-        if (fileIndex+1===files.length && network && retried) {
+        if (fileIndex+1===files.length && network && retries===retryDelays.length) {
           try {
-            const r = await fetch(file,{method:'HEAD',signal:AbortSignal.timeout(2500)})
-            if (!r.ok) reason = (r.status===404 ? 'файл не найден' : 'ошибка загрузки')+' (HTTP '+r.status+')'
-          } catch { reason = 'нет ответа при проверке файла' }
+            const r = await fetch(song.r2?.video || file,{method:'HEAD',signal:AbortSignal.timeout(2500)})
+            if (!r.ok) reason = (r.status===404 ? UI.notFound : UI.loadError)+' (HTTP '+r.status+')'
+          } catch { reason = UI.noResponse }
         }
         if (id===request) fallback(reason,network)
       }
@@ -270,7 +319,7 @@ export function playback(finish: () => void, failed: (message: string) => void, 
       else video.onloadedmetadata=ready
       return
     }
-    if (!errors.size) notice.textContent='Подключаем '+provider+'…'
+    if (!errors.size) notice.textContent=UI.connect+provider+'…'
     if (provider==='Rutube') {
       frame=rutubeFrame(song,time+offset)
       online.append(frame)
@@ -285,7 +334,7 @@ export function playback(finish: () => void, failed: (message: string) => void, 
       player=new YT.Player(host,{
         videoId:song.youtube, width:'100%',height:'100%',
         playerVars:{
-          origin:location.origin, playsinline:1, fs:0, controls:isDance()?0:1,
+          origin:location.origin, hl:UI.lang, playsinline:1, fs:0, controls:isDance()?0:1,
           start:Math.floor(start), ...(duration ? {end:Math.ceil(offset+duration)} : {})
         },
         events:{
@@ -301,10 +350,10 @@ export function playback(finish: () => void, failed: (message: string) => void, 
             else if (data===YT.PlayerState.ENDED) ended()
             else if (data===YT.PlayerState.BUFFERING) {
               if (advanced) armTimeout()
-              notice.textContent='Загрузка…'
+              notice.textContent=UI.loading
             } else if (data===YT.PlayerState.PAUSED) {
               if (advanced) clearTimeout(deadline)
-              notice.textContent='Пауза'
+              notice.textContent=UI.pause
             }
           },
           onAutoplayBlocked() {
@@ -312,31 +361,32 @@ export function playback(finish: () => void, failed: (message: string) => void, 
             blocked()
           },
           onError({data}) {
-            if (request===id) fallback((youtubeErrors[data] || 'ошибка плеера')+' (код '+data+')')
+            if (request===id) fallback((youtubeErrors[data] || UI.playerError)+UI.code+data+')')
           },
         },
       })
-    } catch { if (id===request) fallback('не удалось загрузить плеер') }
+    } catch { if (id===request) fallback(UI.loadPlayerError) }
   }
 
   function highlight(choice?: Provider) {
     for (const button of buttons) {
       const active = button.textContent === choice
       button.setAttribute('aria-pressed',String(active))
-      button.title = active ? 'Перезагрузить видео с текущего места' : 'Переключить на ' + button.textContent
+      button.title = active ? UI.reloadVideo : UI.switchTo + button.textContent
     }
   }
   for (const button of buttons) {
     button.onclick=()=>{
       const choice = available.find(p=>p===button.textContent)
       if (!choice) return
+      retries = 0
       errors.clear()
       report.hidden = true
       report.open = false
       if (pausedByUser) {
         pending = choice
         highlight(choice)
-        notice.textContent = 'После паузы — ' + choice
+        notice.textContent = UI.afterPause + choice
       } else {
         void start(choice, Math.max(0,position))
       }
@@ -352,15 +402,15 @@ export function playback(finish: () => void, failed: (message: string) => void, 
     available=[]
     errors.clear()
     report.open = false
-    if (files.length) available.push('Сервер')
+    if (files.length) available.push(UI.server)
     if (song.youtube) available.push('YouTube')
     if (song.rutube) available.push('Rutube')
-    if (!available.length) return failed('У трека нет доступных источников.\n\n'+summary())
+    if (!available.length) return failed(UI.noSources+summary())
     for (const button of buttons) button.hidden = !available.some(p=>p===button.textContent)
     highlight()
     source.hidden = false
     if (!files.length && song.youtube && song.rutube) {
-      notice.textContent='Проверяем доступность видео…'
+      notice.textContent=UI.checkingVideo
       // Probe in this browser. Reachability alone doesn't guarantee an embeddable video.
       const probe = (url:string) => fetch(url,{mode:'no-cors',credentials:'omit',cache:'no-store',
         signal:AbortSignal.timeout(1600)}).then(()=>true,()=>false)

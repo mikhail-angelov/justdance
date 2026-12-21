@@ -1,9 +1,8 @@
 import { readFileSync } from 'node:fs'
-import type { Express } from 'express'
+import express, { type Express } from 'express'
 
 // Keep deployment settings out of the image. Never derive public links from a request's Host header.
-export function siteTemplate(env: NodeJS.ProcessEnv) {
-  const domain = env.SITE_DOMAIN
+export function siteTemplate(env: NodeJS.ProcessEnv, domain = env.SITE_DOMAIN) {
   if (domain && !/^[a-z0-9.-]+$/i.test(domain)) throw Error('Invalid SITE_DOMAIN')
   const origin = domain ? 'https://'+domain : ''
   const assets = env.R2_PUBLIC_URL?.replace(/\/+$/,'') || ''
@@ -17,11 +16,21 @@ export function siteTemplate(env: NodeJS.ProcessEnv) {
     .replaceAll('__SPONSOR_URL__',()=>sponsor?.href.replaceAll('&','&amp;') || '')
 }
 
-export function serveSite(app: Express) {
-  const render = siteTemplate(process.env)
+export function serveSite(app: Express, env:NodeJS.ProcessEnv, assets:string) {
+  const domain = env.EN_DOMAIN?.toLowerCase()
+  const russian = siteTemplate(env)
+  const english = siteTemplate(env,domain)
   for (const file of ['index.html','robots.txt','sitemap.xml']) {
-    const body = render(readFileSync('dist/'+file,'utf8'))
+    const source = readFileSync(assets+'/'+file,'utf8')
+    const ru = russian(source)
+    const en = english(file==='index.html' ? readFileSync(assets+'/en/index.html','utf8') : source)
     const paths = file==='index.html' ? ['/','/index.html'] : ['/'+file]
-    app.get(paths,(_req,res)=>res.set('Cache-Control','public, max-age=300').type(file).send(body))
+    app.get(paths,(req,res)=>{
+      const useEnglish = domain && req.hostname.toLowerCase()===domain
+      res.set('Content-Language',useEnglish ? 'en' : 'ru')
+      res.set('Cache-Control','public, max-age=300').type(file).send(useEnglish ? en : ru)
+    })
   }
+  app.use('/en',(_req,res)=>res.sendStatus(404))
+  app.use('/assets',express.static(assets+'/en/assets',{maxAge:'1y',immutable:true}))
 }

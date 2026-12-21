@@ -13,7 +13,7 @@ services:
       monic.check_http_url: "https://${SITE_DOMAIN}"
       monic.name: "${SITE_DOMAIN}"
       redoproxy.enabled: "true"
-      redoproxy.domain: ${SITE_DOMAIN:?Set SITE_DOMAIN in .env}
+      redoproxy.domain: "${SITE_DOMAIN:?Set SITE_DOMAIN in .env}${EN_DOMAIN:+,${EN_DOMAIN:-}}"
       redoproxy.port: "3000"
     env_file: .env
     volumes:

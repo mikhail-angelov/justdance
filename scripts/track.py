@@ -31,7 +31,7 @@ def process(song, source, output=None, cover=None):
     start, duration, count = song["start"], song["duration"], song["coaches"]
     if trimmed(song, probe(source)):
         start = 0
-    target = output or assets
+    target = output or videos.parent / "track-assets"
     target.mkdir(parents=True, exist_ok=True)
     poster = ["-i", str(cover)] if cover else ["-ss", str(start+song["poster"]), "-i", str(source)]
     subprocess.run(ffmpeg + poster + ["-frames:v", "1", "-vf", fit(800,450), "-q:v", "2",

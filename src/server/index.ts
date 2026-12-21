@@ -1,11 +1,5 @@
-import express from 'express'
-import { createApi } from './api.ts'
-import { serveSite } from './site.ts'
-import { cacheStatic } from './video.ts'
+import { createApp } from './app.ts'
 
-const app = createApi('dist')
-serveSite(app)
-app.use('/assets', express.static('dist/assets', {maxAge:'1y', immutable:true}))
-app.use(express.static('dist', {setHeaders:cacheStatic}))
-app.use('/local', express.static('local', {index:false}))
-app.listen(Number(process.env.PORT || 3000), process.env.HOST || '127.0.0.1')
+const {app,close} = createApp(process.env)
+const server = app.listen(Number(process.env.PORT || 3000),process.env.HOST || '127.0.0.1')
+server.on('close',close)

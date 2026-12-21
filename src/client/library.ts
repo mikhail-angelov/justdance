@@ -4,33 +4,41 @@ import { get, set, del } from 'idb-keyval'
 import presets from '../../songs.json'
 import { difficulty } from './difficulty'
 import { verifySources } from './sources'
+import { cdnUrl } from './cdn'
 
 export const assetOrigin = document.documentElement.dataset.assets || ''
-const hashes: Record<string,string> = import.meta.env.VITE_TRACK_HASHES
 
 export function trackAsset(song: Song, ext: 'jpg' | 'json') {
-  const hash = hashes[song.id+'.'+ext]
-  if (assetOrigin && !song.personal && !song.base && hash) {
-    return assetOrigin+'/assets/'+hash+(ext === 'jpg' ? '.jpg' : '.bin')
-  }
+  if (!assetOrigin || song.personal || song.base) return
+  const path = ext === 'jpg' ? song.coverUrl : song.trackUrl
+  const file = path?.match(/^\/track-assets\/([a-f0-9]{64}\.(?:jpg|bin))$/)?.[1]
+  if (!file) return
+  return {cdn:cdnUrl(assetOrigin+'/assets/'+file),s3:'/api/r2/assets/'+file}
 }
 
-// Keep the predictable MP4 paths even when the catalog request fails.
-const bundled = presets.map(song=>({...song,video:'/videos/'+song.id+'.mp4'}))
+const bundled = presets.map(song=>({...song,video:assetOrigin ? undefined : '/videos/'+song.id+'.mp4'}))
 export const songs: Song[] = [...bundled]
 export const popularity: Record<string,number> = {}
 const localKey = 'move.mySongs'
 export function read<T>(key: string, fallback: T): T {
   try { return JSON.parse(localStorage.getItem(key) || 'null') ?? fallback } catch { return fallback }
 }
-const mine = read<Song[]>(localKey,[])
+// Serialize read-modify-write across tabs, including changes to the motion data.
+function editLibrary<T>(edit: (mine: Song[]) => T | Promise<T>) {
+  return navigator.locks.request(localKey,async ()=>{
+    const mine: Song[] = JSON.parse(localStorage.getItem(localKey) || '[]')
+    const result = await edit(mine)
+    localStorage.setItem(localKey,JSON.stringify(mine))
+    return result
+  })
+}
 const recent = read<Record<string,number>>('move.recent',{})
 export function lastPlay(s: Song) { return recent[s.id] ?? 0 }
 
 export function providerID(raw: string, kind: 'youtube'|'rutube') {
   if (!raw.trim()) return ''
   let url
-  try { url = new URL(raw.trim()) } catch { throw Error('Вставь полную ссылку с https://') }
+  try { url = new URL(raw.trim()) } catch { throw Error(UI.urlHttps) }
   const host = url.hostname.replace(/^(www|m|music)\./, '')
   const [,part,token] = url.pathname.split('/')
   if (['https:','http:'].includes(url.protocol)) {
@@ -43,7 +51,7 @@ export function providerID(raw: string, kind: 'youtube'|'rutube') {
       if (id) return id.toLowerCase()
     }
   }
-  throw Error('Проверь ссылку на ' + (kind === 'youtube' ? 'YouTube' : 'Rutube'))
+  throw Error(UI.checkLink + (kind === 'youtube' ? 'YouTube' : 'Rutube'))
 }
 
 export function parseRutube(raw: string) {
@@ -52,7 +60,7 @@ export function parseRutube(raw: string) {
   const url = new URL(raw)
   const rutubeKey = url.searchParams.get('p') || ''
   if ((url.pathname.includes('/private/') || rutubeKey) && !/^[\w-]{1,256}$/.test(rutubeKey)) {
-    throw Error('Для приватного видео нужна полная ссылка Rutube с параметром p')
+    throw Error(UI.privateLink)
   }
   return {rutube,rutubeKey}
 }
@@ -64,11 +72,23 @@ export function rutubeLink(song: Pick<Song,'rutube'|'rutubeKey'>) {
     : 'https://rutube.ru/video/'+song.rutube+'/'
 }
 
+const apiErrors: Record<string,string> = {
+  rateLimit: UI.rateLimit,
+  invalidSubmission: UI.invalidSubmission,
+  fullQueue: UI.fullQueue,
+  invalidEmail: UI.invalidEmail,
+  invalidMessage: UI.invalidMessage,
+  fullInbox: UI.fullInbox,
+  badPassword: UI.badPassword,
+  clearQueue: UI.clearQueue,
+  badRequest: UI.badRequest,
+}
+
 export async function post(url: string, body: unknown) {
   const r = await fetch('/api/'+url,{method:'POST',keepalive:url==='events',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
   if (!r.ok) {
     const data = await r.json().catch(()=>({}))
-    throw Error(data.error || 'Сервер недоступен')
+    throw Error(apiErrors[data.error] || UI.offline)
   }
 }
 export function event(song: Song, action: 'start'|'preview'|'finish'|'interrupted'|'untracked'|'failed'|'exit'|'pagehide') {
@@ -82,9 +102,14 @@ export function event(song: Song, action: 'start'|'preview'|'finish'|'interrupte
 
 async function submit(song: Song) {
   const track = song.freestyle ? undefined : await get(song.id)
-  await post('submissions',{song,track})
+  if (!song.freestyle && !track) throw Error(UI.noMotion)
+  // Pending songs saved before submission IDs were introduced already have a unique local ID.
+  await post('submissions',{song:{...song,submissionId:song.submissionId ?? song.id},track})
+  await editLibrary(mine=>{
+    const current = mine.find(s=>s.id===song.id && s.submissionId===song.submissionId)
+    if (current) current.pending = false
+  })
   song.pending = false
-  localStorage.setItem(localKey,JSON.stringify(mine))
 }
 export async function refresh() {
   let shared: Song[] = bundled
@@ -93,14 +118,20 @@ export async function refresh() {
     const response = await fetch('/api/catalog',{signal:AbortSignal.timeout(6000)})
     if (!response.ok) throw Error('HTTP '+response.status)
     const data = await response.json()
-    if (!Array.isArray(data.songs) || !data.songs.length) throw Error('пустой ответ')
+    if (!Array.isArray(data.songs) || !data.songs.length) throw Error(UI.emptyReply)
     shared = data.songs
+    for (const {r2} of shared) {
+      if (!r2) continue
+      r2.video = cdnUrl(r2.video)
+      if (r2.preview) r2.preview = cdnUrl(r2.preview)
+    }
     Object.assign(popularity,data.popularity)
   } catch (error) {
-    const cause = error instanceof TypeError ? 'ошибка сети' : error instanceof SyntaxError ? 'неверный ответ' :
-      error instanceof DOMException ? 'истекло время ожидания' : (error as Error).message
-    issue = 'Каталог не загрузился ('+cause+'). Показываем встроенные треки. Сначала попробуем MP4 с сервера.'
+    const cause = error instanceof TypeError ? UI.networkError : error instanceof SyntaxError ? UI.badReply :
+      error instanceof DOMException ? UI.timedOut : (error as Error).message
+    issue = UI.catalogError+cause+UI.builtIns
   }
+  const mine = read<Song[]>(localKey,[])
   for (const song of mine.filter(s=>s.pending)) void submit(song).catch(()=>{})
   const personal = mine.filter(m=>!shared.some(s=>
     s.id===m.id || (m.youtube && m.youtube===s.youtube) || (m.rutube && m.rutube===s.rutube)))
@@ -120,7 +151,7 @@ export async function loadTrack(song: Song): Promise<Track | null> {
   if (song.freestyle) return null
   if (song.personal) {
     const track = await get<Track>(song.id)
-    if (!track) throw Error('Нет дорожки движений')
+    if (!track) throw Error(UI.noMotion)
     return track
   }
   const url = song.trackUrl || (song.base ? song.base+'/track.json' : '/'+song.id+'.json')
@@ -129,9 +160,9 @@ export async function loadTrack(song: Song): Promise<Track | null> {
     const saved = await get<{url:string,track:Track}>(key).catch(()=>undefined)
     if (saved?.url === url) return saved.track
   }
-  const mirror = trackAsset(song,'json')
-  const track = mirror
-    ? await fetchTrack(mirror,5000).catch(()=>fetchTrack(url,30000))
+  const asset = trackAsset(song,'json')
+  const track = asset
+    ? await fetchTrack(asset.cdn,3000).catch(()=>fetchTrack(asset.s3,4000)).catch(()=>fetchTrack(url,30000))
     : await fetchTrack(url,30000)
   if (song.trackUrl) void set(key,{url,track}).catch(()=>{})
   return track
@@ -139,7 +170,7 @@ export async function loadTrack(song: Song): Promise<Track | null> {
 
 function parseLink(raw: string) {
   let url: URL
-  try { url = new URL(raw) } catch { throw Error('Вставь ссылку YouTube или Rutube с https://') }
+  try { url = new URL(raw) } catch { throw Error(UI.pasteVideo) }
   if (/^(www\.)?rutube\.ru$/.test(url.hostname)) return parseRutube(raw)
   return {youtube:providerID(raw,'youtube')}
 }
@@ -161,30 +192,30 @@ export async function suggestTitle(raw: string, signal: AbortSignal) {
 export async function addSong(form: HTMLFormElement) {
   const fields = new FormData(form)
   const title = String(fields.get('title') || '').trim().slice(0,70)
-  if (!title) throw Error('Укажи название трека.')
+  if (!title) throw Error(UI.titleRequired)
   const file = fields.get('file') as File
   let track: Track | undefined
   let meta: Partial<Song> = {}
   if (file.name) {
-    if (file.size > 7_900_000) throw Error('Файл должен быть меньше 7,9 МБ')
+    if (file.size > 7_900_000) throw Error(UI.fileSize)
     let data
-    try { data = JSON.parse(await file.text()) } catch { throw Error('Нужен JSON с движениями') }
+    try { data = JSON.parse(await file.text()) } catch { throw Error(UI.motionJson) }
     meta = data.song || {}
     track = data.track || data
-    if (!validTrack(track)) throw Error('Проверь частоту кадров и координаты 12 суставов. Нужна хотя бы одна распознанная поза.')
+    if (!validTrack(track)) throw Error(UI.checkJoints)
   }
   let youtube = '', rutube = '', rutubeKey = ''
   const issues: string[] = []
-  for (const [field,label] of [['url','Первая ссылка'],['mirror','Вторая ссылка']]) {
+  for (const [field,label] of [['url',UI.firstLink],['mirror',UI.secondLink]]) {
     const raw = String(fields.get(field) || '').trim()
     if (!raw) continue
     try {
       const link = parseLink(raw)
       if ('youtube' in link) {
-        if (youtube) throw Error('YouTube уже указан.')
+        if (youtube) throw Error(UI.duplicateYT)
         youtube = link.youtube
       } else {
-        if (rutube) throw Error('Rutube уже указан.')
+        if (rutube) throw Error(UI.duplicateRu)
         rutube = link.rutube
         rutubeKey = link.rutubeKey
       }
@@ -193,51 +224,59 @@ export async function addSong(form: HTMLFormElement) {
     }
   }
   if (meta.youtube && !/^[\w-]{11}$/.test(meta.youtube) || meta.rutube && !/^[a-f0-9]{32}$/.test(meta.rutube))
-    throw Error('Проверь ссылки в файле движений.')
+    throw Error(UI.checkMotionLinks)
   if (youtube && meta.youtube && youtube !== meta.youtube)
-    throw Error('YouTube ID в ссылке и в файле движений не совпадают')
+    throw Error(UI.mismatchYT)
   if (rutube && meta.rutube && rutube !== meta.rutube)
-    throw Error('Rutube ID в ссылке и в файле движений не совпадают')
+    throw Error(UI.mismatchRu)
   youtube ||= meta.youtube || ''
   if (!rutube && meta.rutube) ({rutube,rutubeKey} = parseRutube(rutubeLink(meta)))
-  if (!youtube && !rutube) throw Error(issues.join(' ') || 'Добавь хотя бы одну ссылку на YouTube или Rutube.')
+  if (!youtube && !rutube) throw Error(issues.join(' ') || UI.needLink)
   const start = Number(fields.get('start') || meta.start || 0)
   const rutubeStart = Number(fields.get('rutubeStart') || meta.rutubeStart || start)
-  if (![start,rutubeStart].every(n=>Number.isFinite(n)&&n>=0&&n<=86400)) throw Error('Проверь время старта')
+  if (![start,rutubeStart].every(n=>Number.isFinite(n)&&n>=0&&n<=86400)) throw Error(UI.checkStart)
   const sources = {title,youtube,rutube,rutubeKey,start,rutubeStart}
   try {
     const skipped = await verifySources(form,sources)
     if (skipped==='YouTube') sources.youtube = ''
     if (skipped==='Rutube') sources.rutube = sources.rutubeKey = ''
-    if (skipped) issues.push('Ссылка на '+skipped+' не прошла проверку.')
+    if (skipped) issues.push(UI.badLink+skipped+UI.notVerified)
   } catch (error) {
     if (!issues.length || (error as Error).name==='AbortError') throw error
     throw Error(issues.join(' ')+' '+(error as Error).message)
   }
-  const duplicate = songs.find(s=>(sources.youtube && s.youtube===sources.youtube)||(sources.rutube && s.rutube===sources.rutube))
-  if (duplicate && !(track && duplicate.freestyle)) throw Error('Трек уже есть в каталоге')
-  const id = duplicate?.id || 'my-'+crypto.randomUUID()
-  const song: Song = {
-    ...sources, id, personal:true, freestyle:!track, pending:true,
-    artist:String(meta.artist || (sources.rutube && sources.youtube ? 'YouTube + Rutube' : sources.rutube ? 'Rutube' : 'YouTube')).slice(0,65),
-    duration: track ? track.frames.length/track.fps : 0, level:track ? difficulty(track) : 0,
-  }
-  if (track) await set(id,track)
-  if (duplicate) {
-    mine.splice(mine.indexOf(duplicate),1)
-    songs.splice(songs.indexOf(duplicate),1)
-  }
-  mine.unshift(song)
+  const matches = (s: Song) => (sources.youtube && s.youtube===sources.youtube)||(sources.rutube && s.rutube===sources.rutube)
+  if (songs.some(s=>!s.personal && matches(s))) throw Error(UI.alreadyAdded)
+  const song = await editLibrary(async mine=>{
+    const index = mine.findIndex(matches)
+    const duplicate = mine[index]
+    if (duplicate && !(track && duplicate.freestyle)) throw Error(UI.alreadyAdded)
+    const id = duplicate?.id || 'my-'+crypto.randomUUID()
+    const entry: Song = {
+      ...sources, id, personal:true, freestyle:!track, pending:true, submissionId:crypto.randomUUID(),
+      artist:String(meta.artist || (sources.rutube && sources.youtube ? 'YouTube + Rutube' : sources.rutube ? 'Rutube' : 'YouTube')).slice(0,65),
+      duration: track ? track.frames.length/track.fps : 0, level:track ? difficulty(track) : 0,
+    }
+    if (track) await set(id,track)
+    if (duplicate) mine.splice(index,1)
+    mine.unshift(entry)
+    return entry
+  })
+  const previous = songs.findIndex(s=>s.id===song.id)
+  if (previous!==-1) songs.splice(previous,1)
   songs.unshift(song)
-  localStorage.setItem(localKey,JSON.stringify(mine))
   await submit(song).catch(()=>{})
   return {song,warning:issues.join(' ')}
 }
 
 export async function removeSong(song: Song) {
   if (!song.personal) return
-  await del(song.id)
-  mine.splice(mine.indexOf(song),1)
-  songs.splice(songs.indexOf(song),1)
-  localStorage.setItem(localKey,JSON.stringify(mine))
+  await editLibrary(async mine=>{
+    const index = mine.findIndex(s=>s.id===song.id && s.submissionId===song.submissionId)
+    if (index===-1) return
+    await del(song.id)
+    mine.splice(index,1)
+  })
+  const index = songs.indexOf(song)
+  if (index!==-1) songs.splice(index,1)
 }

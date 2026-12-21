@@ -55,7 +55,7 @@ export async function verifySources(form: HTMLFormElement, song: Sources, previo
     if (!dialog.open) throw new DOMException('','AbortError')
     const youtube = service === 'YouTube'
     const start = youtube ? song.start : song.rutubeStart ?? song.start
-    output.textContent = 'Проверяем воспроизведение на '+service+'…'
+    output.textContent = UI.verifyVideo+service+'…'
     output.after(preview)
     preview.scrollIntoView({block:'nearest'})
     const controller = new AbortController()
@@ -68,12 +68,12 @@ export async function verifySources(form: HTMLFormElement, song: Sources, previo
         form.addEventListener('input',cancel,{signal})
         dialog.addEventListener('close',cancel,{signal})
         const fail = (message: string) => reject(Error(service+' — '+message+
-          (previous && checks.length > 1 ? ' Можно убрать эту ссылку и оставить вторую.' : '')))
-        const unavailable = () => fail('видео недоступно для просмотра в игре. Проверь ссылку или выбери другой ролик.')
-        const timeout = () => fail('не удалось дождаться видео. Проверь подключение и повтори попытку.')
-        const manual = () => { output.textContent = 'Нажми ▶ в плеере '+service+', чтобы проверить ролик.' }
+          (previous && checks.length > 1 ? UI.omitLink : '')))
+        const unavailable = () => fail(UI.unplayable)
+        const timeout = () => fail(UI.sourceTimeout)
+        const manual = () => { output.textContent = UI.pressProvider+service+UI.verifyPress }
         const checkStart = (duration: number) => {
-          if (duration > 0 && start >= duration) fail('начало танца выходит за пределы видео.')
+          if (duration > 0 && start >= duration) fail(UI.introTooLong)
         }
         timer = window.setTimeout(timeout,15000)
         if (youtube) {
@@ -83,7 +83,7 @@ export async function verifySources(form: HTMLFormElement, song: Sources, previo
             preview.append(host)
             player = new YT.Player(host,{
               videoId:song.youtube, width:'100%', height:'100%',
-              playerVars:{origin:location.origin, playsinline:1, start:Math.floor(start)},
+              playerVars:{origin:location.origin, hl:UI.lang, playsinline:1, start:Math.floor(start)},
               events:{
                 onReady({target}) {
                   if (signal.aborted) return
@@ -93,7 +93,7 @@ export async function verifySources(form: HTMLFormElement, song: Sources, previo
                 },
                 onAutoplayBlocked() { if (!signal.aborted) manual() },
                 onError({data}) {
-                  if (data===101 || data===150) fail('ролик не воспроизводится во встроенном плеере. Попробуй другую запись.')
+                  if (data===101 || data===150) fail(UI.embedError)
                   else unavailable()
                 },
                 onStateChange({target,data}) {

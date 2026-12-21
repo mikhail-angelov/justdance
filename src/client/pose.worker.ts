@@ -1,4 +1,5 @@
 import { PoseLandmarker } from '@mediapipe/tasks-vision'
+import { cdnUrl } from './cdn'
 import wasmLoaderPath from '@mediapipe/tasks-vision/vision_wasm_module_internal.js?url'
 import wasmBinaryPath from '@mediapipe/tasks-vision/vision_wasm_module_internal.wasm?url'
 
@@ -69,7 +70,7 @@ async function loadModel(count: number, origin: string) {
       return cached[i].blob()
     }
     if (origin) {
-      try { return await download(origin+'/assets/'+assets[i].hash+'.bin',i,report,true) }
+      try { return await download(cdnUrl(origin+'/assets/'+assets[i].hash+'.bin'),i,report,true) }
       catch { report(0) }
     }
     return download(url,i,report)
@@ -100,7 +101,7 @@ async function loadModel(count: number, origin: string) {
       for (const key of await cache.keys()) {
         if (!urls.includes(key.url)) await cache.delete(key)
       }
-    } catch (error) { console.warn('Не удалось сохранить модель в кэше',error) }
+    } catch (error) { console.warn(UI.modelCache,error) }
   }
   return detector
 }

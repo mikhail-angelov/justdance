@@ -199,8 +199,26 @@ def process(name, url, net):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('tracks', nargs='*')
+    parser.add_argument('--input', type=Path)
+    parser.add_argument('--hud', nargs='+')
     args = parser.parse_args()
     cv.setNumThreads(1)
+    if args.input or args.hud:
+        if not args.input or not args.hud or len(args.tracks) != 1:
+            parser.error('Для очистки при импорте нужны один трек, --input и --hud')
+        name = args.tracks[0]
+        zones = []
+        for box in args.hud:
+            x, y, right, bottom = map(int, box.split(','))
+            if not (0 <= x < right <= 306 and 0 <= y < bottom <= 172):
+                parser.error(f'Зона вне кадра: {box}')
+            zones.append((x, y, right, bottom))
+        LAYOUTS[name] = zones
+        dest = args.input.with_suffix('.clean.mp4')
+        render(args.input, dest, name, load_model())
+        verify(args.input, dest)
+        dest.replace(args.input)
+        sys.exit(0)
     output.mkdir(parents=True, exist_ok=True)
     snapshot = work / 'sources.json'
     if not snapshot.exists():

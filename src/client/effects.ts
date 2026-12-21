@@ -1,7 +1,7 @@
 const canvas = document.querySelector<HTMLCanvasElement>('#sparks')!
 const toggle = document.querySelector<HTMLButtonElement>('#fx')!
 let audio: AudioContext | undefined
-type Burst = 'countdown' | 'hit' | 'perfect' | 'star'
+type Burst = 'countdown' | 'hit' | 'perfect' | 'star' | 'result'
 let animate: ReturnType<typeof sparkRenderer>
 let last = -Infinity
 let animation = 0
@@ -21,12 +21,35 @@ function sparkRenderer(gl: WebGLRenderingContext) {
   shader(gl.VERTEX_SHADER,`
     attribute float id;
     uniform vec2 size, origin;
-    uniform float t, seed, spread, gold;
+    uniform float t, seed, spread, gold, finale;
     varying mediump float shape, spin, life;
     varying mediump vec3 tint;
     void main() {
       float r=fract(sin(id*37.1+seed)*4317.51);
       float v=fract(id*.618+seed);
+      if (finale>.5) {
+        // Ten stars orbit the score. Smaller points follow each one along its path.
+        float trail=floor(id/10.);
+        float lane=mod(id,10.);
+        float a=lane*.62832+t*.62-trail*.028;
+        float depth=.5+.5*sin(a);
+        float pulse=sin(t*2.6+lane*1.7);
+        vec2 orbit=vec2(.82,.81)+.024*pulse;
+        if (trail>5.) {
+          a=id*2.4-t*.23;
+          orbit*=.96+.27*r;
+        }
+        vec2 path=vec2(cos(a),-sin(a));
+        gl_Position=vec4(orbit*path*(1.+.32*(1.-path*path)),0.,1.);
+        spin=a+.55*t+lane;
+        shape=trail<.5 ? 3. : 2.;
+        float width=trail<.5 ? .10+.05*depth+.011*pulse :
+                    trail<=5. ? .058-.008*trail : .014+.042*v;
+        gl_PointSize=max(1.,size.y*width);
+        life=trail<.5 ? 1. : trail<=5. ? .82-.12*trail : .45+.42*sin(t*3.+id);
+        tint=trail>5. && v<.4 ? vec3(.32,.93,1.) : mix(vec3(1.,.51,.05),vec3(1.,.94,.37),depth);
+        return;
+      }
       float angle=id*2.39996+seed;
       vec2 dir=vec2(cos(angle),sin(angle));
       float age=clamp((t-.12*v)*1.14,0.,1.);
@@ -69,7 +92,7 @@ function sparkRenderer(gl: WebGLRenderingContext) {
     }`)
   gl.linkProgram(program)
   if (!gl.getProgramParameter(program,gl.LINK_STATUS)) {
-    console.warn('Эффекты WebGL недоступны',gl.getProgramInfoLog(program))
+    console.warn(UI.glError,gl.getProgramInfoLog(program))
     return
   }
   gl.useProgram(program)
@@ -86,26 +109,28 @@ function sparkRenderer(gl: WebGLRenderingContext) {
     cancelAnimationFrame(animation)
     const count = kind==='countdown'
     const star = kind==='star'
-    const duration = count ? 800 : star ? 1300 : 740
-    const ratio = Math.min(1,1600/Math.max(innerWidth,innerHeight))
-    canvas.width=Math.round(innerWidth*ratio)
-    canvas.height=Math.round(innerHeight*ratio)
+    const result = kind==='result'
+    const duration = result ? 1000 : count ? 800 : star ? 1300 : 740
     canvas.hidden=false
+    const ratio = result ? Math.min(devicePixelRatio,2) : Math.min(1,1600/Math.max(innerWidth,innerHeight))
+    canvas.width=Math.round(canvas.clientWidth*ratio)
+    canvas.height=Math.round(canvas.clientHeight*ratio)
     gl.viewport(0,0,canvas.width,canvas.height)
     gl.uniform2f(gl.getUniformLocation(program,'size'),canvas.width,canvas.height)
     const origin=gl.getUniformLocation(program,'origin')
     gl.uniform1f(gl.getUniformLocation(program,'seed'),Math.random()*6.28)
     gl.uniform1f(gl.getUniformLocation(program,'spread'),count ? 1 : star ? 1.35 : .37)
     gl.uniform1f(gl.getUniformLocation(program,'gold'),star ? .92 : kind==='perfect' ? .6 : 0)
+    gl.uniform1f(gl.getUniformLocation(program,'finale'),result ? 1 : 0)
     const start=performance.now()
     function frame() {
       const t=(performance.now()-start)/duration
-      if (t>=1) { canvas.hidden=true; return }
+      if ((!result && t>=1) || reducedMotion.matches) { canvas.hidden=true; return }
       gl.clear(gl.COLOR_BUFFER_BIT)
       gl.uniform1f(time,t)
       for (const [x,y] of origins) {
         gl.uniform2f(origin,x,y)
-        gl.drawArrays(gl.POINTS,0,count || star ? particles.length : 56)
+        gl.drawArrays(gl.POINTS,0,result ? 108 : count || star ? particles.length : 56)
       }
       animation=requestAnimationFrame(frame)
     }
@@ -128,6 +153,17 @@ function burst(kind:Burst,sources:HTMLElement[]) {
 export function countdownBurst(source:HTMLElement) {
   clearTimeout(delay)
   delay=window.setTimeout(()=>burst('countdown',[source]),610)
+}
+
+export function resultStars(panel:HTMLElement) {
+  if (reducedMotion.matches) return
+  // The modal is in the top layer, above the normal full-screen effects canvas.
+  panel.prepend(canvas)
+  panel.closest('dialog')!.addEventListener('close',()=>{
+    stopEffects()
+    document.body.append(canvas)
+  },{once:true})
+  burst('result',[panel])
 }
 
 export function unlockSound() {

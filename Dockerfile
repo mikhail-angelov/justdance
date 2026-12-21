@@ -4,7 +4,9 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
 
-COPY . .
+COPY vite.config.ts tsconfig.json songs.json index.html ./
+COPY src ./src
+COPY public ./public
 # BuildKit ignores secret changes when looking up cached layers.
 ARG RELEASE_RUN
 RUN --mount=type=secret,id=ANALYTICS_HTML,env=ANALYTICS_HTML \

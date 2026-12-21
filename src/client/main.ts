@@ -4,9 +4,9 @@ import '@fontsource-variable/golos-text'
 import './style.css'
 import { createIcons, Music2, Plus, LockKeyhole, ScanLine, PersonStanding, Video, Trophy, CircleHelp, MessageCircle, Maximize, Volume2, VolumeX, UserRound, UsersRound, Play, CirclePlay, Pause, X } from 'lucide'
 import { playback } from './playback'
-import { catalog, renderCatalog, stopSample } from './catalog'
+import { catalog, renderCatalog, playSetupSample, stopSample } from './catalog'
 import { assetOrigin, songs, loadTrack, event, read, post } from './library'
-import { unlockSound, celebrate, countdownBurst, stopEffects } from './effects'
+import { unlockSound, celebrate, countdownBurst, resultStars, stopEffects } from './effects'
 import './admin'
 import { drawCamera, drawSkeletons } from './poses'
 import { FramingGuide, framingText } from './framing'
@@ -16,7 +16,7 @@ import { reduce, initialSession, hasCamera, inPlayer, type Action, type State, t
 import videoCache from './video-cache?worker&url'
 
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
-  void navigator.serviceWorker.register(videoCache).catch(error=>console.warn('Недоступен кеш видео',error))
+  void navigator.serviceWorker.register(videoCache).catch(error=>console.warn(UI.cacheError,error))
 }
 
 const el = <T extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<T>(selector)!
@@ -102,7 +102,7 @@ function openLocation() {
   const song = songs.find(s=>'#track/'+encodeURIComponent(s.id)===location.hash)
   if (!song) {
     history.replaceState(null,'',location.pathname+location.search)
-    el('#library-note').textContent = 'Этого трека нет в каталоге.'
+    el('#library-note').textContent = UI.unknownTrack
     return
   }
   // Shared links open in preview without asking the visitor for camera access.
@@ -128,7 +128,7 @@ function show(title: string, results = false) {
   dialog.showModal()
 }
 el('#help').onclick = () => {
-  show('Как играть')
+  show(UI.help)
   content.append(el<HTMLTemplateElement>('#instructions').content.cloneNode(true))
 }
 const support = el<HTMLDialogElement>('#support-dialog')
@@ -147,7 +147,7 @@ supportForm.onsubmit = async e => {
   const submit = supportForm.querySelector('button')!
   output.textContent = ''
   supportForm.inert = true
-  submit.textContent = 'Отправляем…'
+  submit.textContent = UI.sending
   try {
     await post('support',Object.fromEntries(new FormData(supportForm)))
     supportForm.reset()
@@ -155,10 +155,10 @@ supportForm.onsubmit = async e => {
     sent.hidden = false
     support.querySelector('button')!.focus()
   } catch (error) {
-    output.textContent = error instanceof TypeError ? 'Нет связи с сервером. Попробуй ещё раз.' : (error as Error).message
+    output.textContent = error instanceof TypeError ? UI.noConnection : (error as Error).message
   } finally {
     supportForm.inert = false
-    submit.textContent = 'Отправить'
+    submit.textContent = UI.send
   }
 }
 el('#close').onclick = () => dialog.close()
@@ -176,12 +176,32 @@ function stars(score: number) {
 
 function fillStars(meter: HTMLElement, value: number) {
   meter.style.setProperty('--earned', Math.min(100, value * 20) + '%')
-  meter.setAttribute('aria-label', Math.min(5, Math.floor(value)) + ' из 5 звёзд')
+  meter.setAttribute('aria-label', Math.min(5, Math.floor(value)) + UI.stars)
 }
 
 function records(song: Song): Result[] {
   return read<Result[]>(duoKey(song),[])
 }
+function showSoloResult({points,rating}: Result) {
+  show(UI.result,true)
+  const panel = document.createElement('div')
+  panel.className = 'result-score'
+  const label = document.createElement('span')
+  label.textContent = UI.points
+  const total = document.createElement('strong')
+  total.textContent = points.toLocaleString(UI.lang)
+  const grade = document.createElement('div')
+  grade.className = 'result-rating'
+  const meter = stars(rating)
+  meter.setAttribute('aria-hidden','true')
+  grade.append(meter, rating+' / 5')
+  grade.setAttribute('role','img')
+  grade.setAttribute('aria-label',rating+UI.stars)
+  panel.append(label,total,grade)
+  content.append(panel)
+  resultStars(panel)
+}
+
 function list(rows: Result[]) {
   rows.forEach(({ name, points, best }, index) => {
     const row = document.createElement('div')
@@ -189,24 +209,24 @@ function list(rows: Result[]) {
     const label = document.createElement('b')
     label.textContent = (index + 1) + '. ' + name
     const total = document.createElement('strong')
-    total.textContent = points.toLocaleString('ru') + ' очк.'
+    total.textContent = points.toLocaleString(UI.lang) + UI.pts
     const combo = document.createElement('span')
-    combo.textContent = 'Лучшая серия ×' + best
+    combo.textContent = UI.streakBest + best
     row.append(label, total, combo)
     content.append(row)
   })
 }
 el('#ranking').onclick = () => {
-  show('Рекорды')
+  show(UI.records)
   const top = songs.flatMap(song => {
     const solo = read<number|null>(soloKey(song),null)
     const duo = records(song)[0]
     if (solo === null && !duo) return []
     const duoStars = duo?.rating ?? 0
     return [{song, solo, duo, score:Math.max(solo ?? 0,duoStars)}]
-  }).sort((a,b)=>b.score-a.score || a.song.title.localeCompare(b.song.title,'ru')).slice(0,10)
+  }).sort((a,b)=>b.score-a.score || a.song.title.localeCompare(b.song.title,UI.lang)).slice(0,10)
   if (!top.length) {
-    content.textContent = 'Станцуй первую песню, чтобы установить рекорд!'
+    content.textContent = UI.firstScore
     return
   }
   const ranking = document.createElement('ol')
@@ -217,8 +237,8 @@ el('#ranking').onclick = () => {
     title.textContent = song.title
     const details = document.createElement('small')
     details.textContent = [
-      solo !== null ? 'Соло '+solo+' из 5' : '',
-      duo ? 'Дуэт '+duo.points.toLocaleString('ru')+' очк.' : '',
+      solo !== null ? UI.solo+solo+UI.outOf : '',
+      duo ? UI.duo+duo.points.toLocaleString(UI.lang)+UI.pts : '',
     ].filter(Boolean).join(' · ')
     row.append(title,stars(score),details)
     ranking.append(row)
@@ -232,33 +252,32 @@ function finish() {
   exit(result?.results.length && !result.partial ? 'finish' : 'untracked')
   if (!result && !game) return
   if (!result?.results.length) {
-    show(result ? 'Камера не увидела игроков' : 'Не удалось начать подсчёт',true)
-    content.textContent = 'Рекорд не записан. Проверь, что плечи и руки видны в кадре.'
+    show(result ? UI.noPlayers : UI.noScore,true)
+    content.textContent = UI.checkCamera
     return
   }
   const {results,partial,duo} = result
   const incompleteDuo = duo && results.length===1
   if (partial || incompleteDuo) {
-    show('Личный результат',true)
+    show(UI.personalResult,true)
     list(results)
-    content.append(partial ? 'Подсчёт шёл только часть песни. Результат вне рейтинга.' :
-      'Второго игрока не было видно. Результат вне рейтинга дуэтов.')
+    content.append(partial ? UI.partial :
+      UI.noSecond)
     return
   }
   if (!duo) {
     const earned = results[0].rating
-    show('Твой результат', true)
-    content.append(stars(earned))
+    showSoloResult(results[0])
     try { localStorage.setItem(soloKey(selected), String(Math.max(earned,read(soloKey(selected),0)))) }
-    catch { content.append('Браузер не разрешил сохранить рекорд.') }
+    catch { content.append(UI.scoreStorage) }
     return
   }
-  show(results[0].points === results[1].points ? 'Ничья!' : 'Результаты', true)
+  show(results[0].points === results[1].points ? UI.tie : UI.results, true)
   list(results)
   try {
     const best = [...records(selected), ...results].sort((a,b)=>b.rating-a.rating || b.points-a.points)
     localStorage.setItem(duoKey(selected), JSON.stringify(best.slice(0,10)))
-  } catch { content.append('Браузер не разрешил сохранить рекорд.') }
+  } catch { content.append(UI.scoreStorage) }
 }
 
 function stopCamera() {
@@ -368,14 +387,14 @@ function update(poses: Pose[], time: number | null, frame?: ImageBitmap) {
           Math.floor(active.rating(score.points-score.earned,clip.duration))
         if (star || score.accuracy >= 66) hits.push(meter)
         strong ||= score.accuracy >= 85
-      } else if (bodies[i] && score.accuracy===0) meter.querySelector('em')!.textContent = 'Двигайся!'
+      } else if (bodies[i] && score.accuracy===0) meter.querySelector('em')!.textContent = UI.move
       if (count === 1) {
         fillStars(meter.querySelector<HTMLElement>('.stars')!, active.rating(score.points,clip.duration))
         return
       }
-      meter.querySelector('strong')!.textContent = score.points.toLocaleString('ru')
+      meter.querySelector('strong')!.textContent = score.points.toLocaleString(UI.lang)
       meter.querySelector('span')!.textContent = score.feedback ? score.feedback+' '+score.accuracy+'%' : '—'
-      meter.querySelector('small')!.textContent = 'Серия ×' + score.combo
+      meter.querySelector('small')!.textContent = UI.streak + score.combo
     })
     if (hits.length) celebrate(hits,strong,star)
   }
@@ -394,7 +413,7 @@ function modelFailed(message: string) {
 
 function watchModelLoad() {
   clearTimeout(modelTimeout)
-  modelTimeout = window.setTimeout(()=>modelFailed('Загрузка остановилась'),45000)
+  modelTimeout = window.setTimeout(()=>modelFailed(UI.modelStopped),45000)
 }
 
 function startCapture() {
@@ -418,7 +437,7 @@ function preloadModel() {
     const current = new Worker(new URL('./pose.worker.ts', import.meta.url), { type: 'module' })
     worker = current
     current.onerror = () => {
-      if (worker === current) modelFailed('Не удалось запустить распознавание')
+      if (worker === current) modelFailed(UI.modelFailed)
     }
     current.onmessage = ({ data }) => {
       if (worker !== current || (data.id !== undefined && data.id !== captureId)) {
@@ -427,7 +446,7 @@ function preloadModel() {
       }
       if (data.error) {
         console.error(data.error)
-        return modelFailed(data.id !== undefined ? 'Ошибка распознавания движений' : 'Не удалось запустить распознавание')
+        return modelFailed(data.id !== undefined ? UI.modelError : UI.modelFailed)
       }
       if (data.progress !== undefined) return watchModelLoad()
       if (data.ready) {
@@ -442,7 +461,7 @@ function preloadModel() {
     current.postMessage({count:state.players || 1, assetOrigin})
   } catch (error) {
     console.error(error)
-    modelFailed('Не удалось запустить распознавание')
+    modelFailed(UI.modelFailed)
   }
 }
 retryModel.onclick = preloadModel
@@ -460,7 +479,7 @@ function capture(current: Worker, id: number) {
         if (worker !== current || captureId !== id || !hasCamera(state)) return frame.close()
         current.postMessage({ frame, time, timestamp, id, debug: !feed.hidden && !camera.hidden }, [frame])
       } catch {
-        if (worker === current && captureId === id && hasCamera(state)) watchOnly('Камера недоступна')
+        if (worker === current && captureId === id && hasCamera(state)) watchOnly(UI.noWebcam)
       }
     } else capture(current,id)
   })
@@ -468,7 +487,7 @@ function capture(current: Worker, id: number) {
 
 function problem(message: string) {
   exit('failed')
-  show('Не удалось начать')
+  show(UI.failedStart)
   content.textContent = message
 }
 async function prepareTrack(id: number) {
@@ -481,7 +500,7 @@ async function prepareTrack(id: number) {
     if (id !== state.session) return
     console.error(error)
     dispatch({type:'track',track:null})
-    if (state.phase === 'dance') watchOnly('Движения не загрузились')
+    if (state.phase === 'dance') watchOnly(UI.trackFailed)
   }
 }
 
@@ -494,7 +513,7 @@ function renderFraming() {
       badge.dataset.framing = hint
       if (players === 2) {
         const name = document.createElement('b')
-        name.textContent = i === 0 ? 'Левый' : 'Правый'
+        name.textContent = i === 0 ? UI.left : UI.right
         badge.append(name)
       }
       badge.append(framingText[hint])
@@ -512,11 +531,12 @@ function renderFraming() {
 }
 
 function showPositionHint() {
-  status.textContent = state.players === 1 ? 'Проверь, что видны плечи и руки' : 'Встаньте каждый на своей половине экрана'
+  status.textContent = state.players === 1 ? UI.checkPose : UI.checkBoth
 }
 
 function pauseCountdown() {
   clearTimeout(timer)
+  stopSample()
   stopEffects()
   dispatch({type:'pause'})
 }
@@ -542,8 +562,8 @@ async function prepareCamera(id: number, resume = false) {
   if (!resume) {
     if (!worker) preloadModel()
     unlockSound()
-    el('#setup h2').textContent = state.players === 1 ? 'Встань в кадр' : 'Встаньте в кадр'
-    status.textContent = 'Разреши доступ к камере в браузере'
+    el('#setup h2').textContent = state.players === 1 ? UI.stepIn : UI.frameBoth
+    status.textContent = UI.permission
   }
   const attempt = captureId
   try {
@@ -553,7 +573,7 @@ async function prepareCamera(id: number, resume = false) {
     if (id !== state.session || attempt !== captureId) return stream.getTracks().forEach(t => t.stop())
     camera.srcObject = stream
     stream.getVideoTracks()[0].onended = () => {
-      if (camera.srcObject === stream) watchOnly('Камера отключилась')
+      if (camera.srcObject === stream) watchOnly(UI.cameraLost)
     }
     await camera.play()
     if (camera.srcObject !== stream) return
@@ -561,9 +581,9 @@ async function prepareCamera(id: number, resume = false) {
     canvas.width = camera.videoWidth
     canvas.height = camera.videoHeight
     if (resume) {
-      if (!worker) return watchOnly('Распознавание недоступно')
+      if (!worker) return watchOnly(UI.noTracking)
       dispatch({type:'reconnect'})
-      el('#track-warning').textContent = 'Подсчёт возобновлён. Результат вне рейтинга.'
+      el('#track-warning').textContent = UI.scoreResumed
     } else {
       dispatch({type:'camera'})
       clip.preload(state.song)
@@ -572,18 +592,19 @@ async function prepareCamera(id: number, resume = false) {
     }
     startCapture()
   } catch {
-    if (id === state.session && attempt === captureId) watchOnly('Камера недоступна')
+    if (id === state.session && attempt === captureId) watchOnly(UI.noWebcam)
   }
 }
 
 function startSong(song: Song, preview = false) {
   dialog.close()
-  stopSample()
   dispatch({type:'open',song,preview})
   el('#track-warning').textContent = ''
   if (!song.freestyle) void prepareTrack(state.session)
-  if (state.phase === 'permission') void prepareCamera(state.session)
-  else openPlayer()
+  if (state.phase === 'permission') {
+    playSetupSample(song)
+    void prepareCamera(state.session)
+  } else openPlayer()
 }
 el('#again').onclick = () => selectSong(state.song)
 
@@ -598,8 +619,8 @@ function watchOnly(message: string) {
   const time = Math.floor(at/60)+':'+String(at%60).padStart(2,'0')
   const points = round?.players.map(p=>p.name+' '+p.score.points).join(' · ')
   el('#track-warning').textContent = message + (points
-    ? '. Подсчёт остановлен на '+time+'. '+points+' очк.'
-    : '. Просмотр без очков.')
+    ? UI.scoreStopped+time+'. '+points+UI.pts
+    : UI.watchOnly)
   if (!wasPlaying) openPlayer()
 }
 
@@ -611,14 +632,15 @@ reconnect.onclick = async () => {
 
 function begin() {
   if (state.phase !== 'countdown' && state.phase !== 'ready') return
-  if (state.trackFailed) return watchOnly('Движения не загрузились')
-  if (!worker) return watchOnly('Распознавание недоступно')
+  if (state.trackFailed) return watchOnly(UI.trackFailed)
+  if (!worker) return watchOnly(UI.noTracking)
   dispatch({type:'play'})
   openPlayer()
 }
 
 function openPlayer() {
   clearTimeout(timer)
+  stopSample()
   stopEffects()
   el('#source').hidden = true
   el('#playfield').classList.toggle('free',!!state.song.freestyle)
@@ -645,7 +667,7 @@ function renderMeters(round?: Round) {
       meter.append(stars(0))
     }
     if (count === 2) {
-      meter.innerHTML = '<b></b><strong>0</strong><span>Вперёд!</span><small>Серия ×0</small>'
+      meter.innerHTML = `<b></b><strong>0</strong><span>${UI.go}</span><small>${UI.streak}0</small>`
       meter.querySelector('b')!.textContent = name
     }
     const hint = document.createElement('i')
@@ -660,6 +682,7 @@ function togglePause() {
   if (state.phase === 'countdown') return pauseCountdown()
   if (state.phase === 'ready') {
     dispatch({type:'resume'})
+    playSetupSample(state.song)
     return tick()
   }
   if (!inPlayer(state)) return
@@ -673,7 +696,10 @@ function togglePause() {
 }
 el('#pause').onclick = el('#resume').onclick = togglePause
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) return
+  if (!document.hidden) {
+    if (state.phase === 'permission') playSetupSample(state.song)
+    return
+  }
   stopSample()
   if (state.phase === 'countdown' || (inPlayer(state) && !state.paused)) togglePause()
 })

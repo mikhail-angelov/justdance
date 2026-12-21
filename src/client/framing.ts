@@ -2,16 +2,16 @@ import type { Pose } from '../types'
 import { upperBodyVisible } from './scoring'
 
 export const framingText = {
-  good: '✓ В кадре',
-  missing: 'Встань в кадр',
-  arms: 'Руки в кадр',
-  shoulders: 'Плечи в кадр',
-  closer: 'Шаг ближе',
-  farther: 'Шаг назад',
-  left: '← Шаг влево',
-  right: 'Шаг вправо →',
-  up: '↑ Камеру выше',
-  down: '↓ Камеру ниже',
+  good: UI.inFrame,
+  missing: UI.stepIn,
+  arms: UI.arms,
+  shoulders: UI.shoulders,
+  closer: UI.closer,
+  farther: UI.farther,
+  left: UI.stepLeft,
+  right: UI.stepRight,
+  up: UI.up,
+  down: UI.down,
 }
 export type Framing = keyof typeof framingText
 

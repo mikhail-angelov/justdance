@@ -1,0 +1,144 @@
+import { DatabaseSync, type StatementSync } from 'node:sqlite'
+import { join } from 'node:path'
+import type { Song, Track } from '../types.ts'
+
+const submissionBudget = 512 * 1024 ** 2
+const maxEntries = 500
+
+export class Database {
+  private readonly sql: DatabaseSync
+  private readonly dataVersion: StatementSync
+
+  constructor(root: string) {
+    const db = this.sql = new DatabaseSync(join(root,'move.sqlite'))
+    const pageSize = Number(db.prepare('PRAGMA page_size').get()!.page_size)
+    db.exec(`PRAGMA busy_timeout=5000;
+      PRAGMA max_page_count=${Math.floor(1024 ** 3/pageSize)};
+      PRAGMA journal_mode=WAL;
+      PRAGMA journal_size_limit=16777216;
+      CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, expires INTEGER NOT NULL, admin INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS submissions (id INTEGER PRIMARY KEY, session TEXT, created TEXT DEFAULT CURRENT_TIMESTAMP,
+        song TEXT NOT NULL, track TEXT, status TEXT DEFAULT 'new');
+      CREATE UNIQUE INDEX IF NOT EXISTS submission_ids ON submissions(json_extract(song,'$.submissionId'));
+      CREATE TABLE IF NOT EXISTS support (id INTEGER PRIMARY KEY AUTOINCREMENT, created TEXT DEFAULT CURRENT_TIMESTAMP,
+        email TEXT NOT NULL, message TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS events (song TEXT, session TEXT, action TEXT, created TEXT DEFAULT CURRENT_TIMESTAMP);
+      CREATE INDEX IF NOT EXISTS song_events ON events(song,action);
+      CREATE TABLE IF NOT EXISTS sources (id TEXT PRIMARY KEY, data TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS catalog (id TEXT PRIMARY KEY, data TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS track_assets (name TEXT PRIMARY KEY, body BLOB NOT NULL);`)
+    db.prepare('DELETE FROM sessions WHERE expires<=? OR admin=0').run(Date.now())
+    this.dataVersion = db.prepare('PRAGMA data_version')
+  }
+
+  close() { this.sql.close() }
+  check() { this.sql.prepare('SELECT 1').get() }
+  version() { return Number(this.dataVersion.get()!.data_version) }
+
+  songs(): Song[] {
+    return this.sql.prepare('SELECT data FROM catalog').all().map(row=>JSON.parse(String(row.data)))
+  }
+
+  saveTrack(song: Song, files: {name:string,body:Buffer}[]) {
+    const db = this.sql
+    db.exec('BEGIN IMMEDIATE')
+    try {
+      const save = db.prepare('INSERT OR IGNORE INTO track_assets(name,body) VALUES (?,?)')
+      for (const {name,body} of files) save.run(name,body)
+      db.prepare('INSERT INTO catalog(id,data) VALUES (?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data')
+        .run(song.id,JSON.stringify(song))
+      db.exec('COMMIT')
+    } catch (error) {
+      db.exec('ROLLBACK')
+      throw error
+    }
+  }
+
+  asset(name:string) {
+    const row = this.sql.prepare('SELECT body FROM track_assets WHERE name=?').get(name)
+    return row && Buffer.from(row.body as Uint8Array)
+  }
+
+  sources() {
+    return this.sql.prepare('SELECT id,data FROM sources').all()
+      .map(row=>({id:String(row.id),data:JSON.parse(String(row.data))}))
+  }
+
+  saveSources(id:string, sources:Partial<Song>) {
+    this.sql.prepare('INSERT OR REPLACE INTO sources VALUES (?,?)').run(id,JSON.stringify(sources))
+  }
+
+  popularity() {
+    return this.sql.prepare("SELECT song,count(*) AS total FROM events WHERE action='start' GROUP BY song").all()
+  }
+
+  event(id:string, session:string, action:string) {
+    const result = this.sql.prepare('INSERT INTO events(song,session,action) VALUES (?,?,?)').run(id,session,action)
+    if (Number(result.lastInsertRowid) % 1000 === 0) {
+      this.sql.exec('DELETE FROM events WHERE rowid <= (SELECT rowid FROM events ORDER BY rowid DESC LIMIT 1 OFFSET 100000)')
+    }
+  }
+
+  session(id:string) {
+    const row = this.sql.prepare('SELECT expires FROM sessions WHERE id=? AND admin=1 AND expires>?').get(id,Date.now())
+    return row && Number(row.expires)
+  }
+
+  login(previous:string, id:string, expires:number) {
+    this.sql.prepare('DELETE FROM sessions WHERE id=? OR expires<=?').run(previous,Date.now())
+    this.sql.prepare('INSERT INTO sessions VALUES (?,?,1)').run(id,expires)
+  }
+
+  renew(id:string, expires:number) {
+    this.sql.prepare('UPDATE sessions SET expires=? WHERE id=?').run(expires,id)
+  }
+
+  logout(id:string) { this.sql.prepare('DELETE FROM sessions WHERE id=?').run(id) }
+
+  submit(session:string, song:Song, track?:Track) {
+    const db = this.sql
+    if (db.prepare("SELECT 1 FROM submissions WHERE json_extract(song,'$.submissionId')=?").get(song.submissionId!))
+      return 'duplicate'
+    const metadata = JSON.stringify(song)
+    const motion = track ? JSON.stringify({fps:track.fps,frames:track.frames,extras:track.extras}) : null
+    const usage = db.prepare(`SELECT count(*) FILTER (WHERE status!='rejected') AS entries,
+      coalesce(sum(octet_length(song) + coalesce(octet_length(track),0)),0) AS bytes
+      FROM submissions`).get()!
+    if (Number(usage.entries)>=maxEntries || Number(usage.bytes)+Buffer.byteLength(metadata)+Buffer.byteLength(motion || '')>submissionBudget)
+      return 'full'
+    db.prepare('INSERT INTO submissions(session,song,track) VALUES (?,?,?)').run(session,metadata,motion)
+    return 'created'
+  }
+
+  submission(id:number) {
+    const row = this.sql.prepare('SELECT song,track FROM submissions WHERE id=?').get(id)
+    return row && {song:JSON.parse(String(row.song)),track:JSON.parse(String(row.track))}
+  }
+
+  setStatus(id:number, status:string) {
+    const db = this.sql
+    if (status!=='rejected' && db.prepare(`SELECT id FROM submissions WHERE id=? AND status='rejected'
+      AND (SELECT count(*) FROM submissions WHERE status!='rejected')>=?`).get(id,maxEntries)) return false
+    db.prepare("UPDATE submissions SET status=?, track=CASE WHEN ?='rejected' THEN NULL ELSE track END WHERE id=?")
+      .run(status,status,id)
+    if (status==='rejected') {
+      db.prepare("DELETE FROM submissions WHERE status='rejected' AND id NOT IN (SELECT id FROM submissions WHERE status='rejected' ORDER BY id DESC LIMIT ?)").run(maxEntries)
+    }
+    return true
+  }
+
+  support(email:string, message:string) {
+    if (Number(this.sql.prepare('SELECT count(*) AS total FROM support').get()!.total)>=maxEntries) return false
+    this.sql.prepare('INSERT INTO support(email,message) VALUES (?,?)').run(email,message)
+    return true
+  }
+
+  deleteMessage(id:number) { this.sql.prepare('DELETE FROM support WHERE id=?').run(id) }
+
+  review() {
+    const rows = this.sql.prepare("SELECT id,song,status,created,track IS NOT NULL AS processed FROM submissions ORDER BY status='rejected',id DESC LIMIT 1000").all()
+    const stats = this.sql.prepare("SELECT song, sum(action='start') starts, sum(action='finish') finishes, sum(action='preview') previews, count(distinct session) visitors FROM events GROUP BY song ORDER BY starts DESC LIMIT 100").all()
+    const messages = this.sql.prepare('SELECT id,created,email,message FROM support ORDER BY id DESC').all()
+    return {rows:rows.map(row=>({...row,song:JSON.parse(String(row.song))})),stats,messages}
+  }
+}

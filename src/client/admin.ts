@@ -15,7 +15,7 @@ type Submission = { id:number, processed:boolean, song:Song, status:string, crea
 type Stat = { song:string, starts:number, finishes:number, previews:number, visitors:number }
 type SupportMessage = { id:number, created:string, email:string, message:string }
 function login() {
-  content.innerHTML = '<form><label>Пароль<input required type="password" autocomplete="current-password"></label><output></output><button class="primary">Войти</button></form>'
+  content.innerHTML = `<form><label>${UI.password}<input required type="password" autocomplete="current-password"></label><output></output><button class="primary">${UI.login}</button></form>`
   const input = content.querySelector('input')!
   input.focus()
   content.querySelector('form')!.onsubmit = async e => {
@@ -32,7 +32,7 @@ function inbox(messages: SupportMessage[]) {
   const heading = document.createElement('summary')
   list.append(heading)
   let count = messages.length
-  heading.textContent = 'Поддержка · '+count
+  heading.textContent = UI.inbox+count
   for (const item of messages) {
     const box = document.createElement('section')
     box.className = 'submission'
@@ -42,12 +42,12 @@ function inbox(messages: SupportMessage[]) {
     date.textContent = item.created+' UTC'
     const message = document.createElement('p')
     message.textContent = item.message
-    box.append(address,date,message,button('Удалить',async()=>{
-      if (!confirm('Удалить обращение и email без возможности восстановления?')) return
+    box.append(address,date,message,button(UI.delete,async()=>{
+      if (!confirm(UI.deleteRequest)) return
       try {
         await post('admin/support/delete',{id:item.id})
         box.remove()
-        heading.textContent = 'Поддержка · '+(--count)
+        heading.textContent = UI.inbox+(--count)
       } catch (error) { alert((error as Error).message) }
     }))
     list.append(box)
@@ -58,23 +58,23 @@ function inbox(messages: SupportMessage[]) {
 async function review() {
   const response = await fetch('/api/admin/review')
   if (response.status === 401) return login()
-  if (!response.ok) throw Error('Нет доступа к серверу')
+  if (!response.ok) throw Error(UI.noAccess)
   const {rows,stats,songs,messages}:{rows:Submission[],stats:Stat[],songs:Song[],messages:SupportMessage[]} = await response.json()
-  content.innerHTML = '<h3>Заявки</h3>'
+  content.innerHTML = `<h3>${UI.submissions}</h3>`
   content.prepend(inbox(messages))
-  if (!rows.length) content.append('Новых заявок пока нет.')
+  if (!rows.length) content.append(UI.noSubmissions)
   for (const row of rows) {
     const box = document.createElement('section')
     box.className = 'submission'
     const title = document.createElement('b')
     title.textContent = row.song.title
     const info = document.createElement('small')
-    info.textContent = row.created+' UTC · '+(row.status==='new'?'Новая':row.status==='accepted'?'Принято':'Отклонено')
+    info.textContent = row.created+' UTC · '+(row.status==='new'?UI.new:row.status==='accepted'?UI.accepted:UI.rejected)
     box.append(title,info)
     for (const [label,url] of [
       ['YouTube',row.song.youtube && 'https://youtu.be/'+row.song.youtube],
       ['Rutube',rutubeLink(row.song)],
-      ['Скачать JSON',row.processed && '/api/admin/file/'+row.id],
+      [UI.downloadJson,row.processed && '/api/admin/file/'+row.id],
     ] as const) {
       if (!url) continue
       const a = document.createElement('a')
@@ -84,24 +84,24 @@ async function review() {
       a.textContent = label
       box.append(a)
     }
-    for (const [status,text] of [['accepted','Принять'],['rejected','Отклонить'],['new','Вернуть']]) {
+    for (const [status,text] of [['accepted',UI.accept],['rejected',UI.reject],['new',UI.restore]]) {
       if (row.status === status) continue
       box.append(button(text,async()=>{
         if (status==='rejected' && row.processed &&
-          !confirm('Отклонить заявку и удалить файл движений? Вернуть можно будет только описание и ссылки.')) return
+          !confirm(UI.rejectPrompt)) return
         await post('admin/status',{id:row.id,status})
         await review()
       }))
     }
     content.append(box)
   }
-  content.insertAdjacentHTML('beforeend',`<details><summary>Источники и зеркала</summary>
-    <form><select aria-label="Трек"></select><label>YouTube<input name="youtube" type="url"></label>
-    <label>Начало на YouTube, сек.<input type="number" step="0.1" min="0" name="start" required></label>
+  content.insertAdjacentHTML('beforeend',`<details><summary>${UI.mirrors}</summary>
+    <form><select aria-label="${UI.track}"></select><label>YouTube<input name="youtube" type="url"></label>
+    <label>${UI.ytOffset}<input type="number" step="0.1" min="0" name="start" required></label>
     <label>Rutube<input name="rutube" type="url"></label>
-    <label>Начало на Rutube, сек.<input type="number" step="0.1" min="0" name="rutubeStart" required></label>
-    <output></output><button>Сохранить</button></form></details>
-    <details id="stats"><summary>Статистика</summary><p>Запуски / завершения / просмотры / сессии</p></details>`)
+    <label>${UI.ruOffset}<input type="number" step="0.1" min="0" name="rutubeStart" required></label>
+    <output></output><button>${UI.save}</button></form></details>
+    <details id="stats"><summary>${UI.stats}</summary><p>${UI.statsLabels}</p></details>`)
   const form = content.querySelector('form')!
   const select = form.querySelector('select')!
   const input = (key:string) => form.elements.namedItem(key) as HTMLInputElement
@@ -127,13 +127,13 @@ async function review() {
       const data = {id:select.value,youtube:providerID(input('youtube').value,'youtube'),
         ...parseRutube(input('rutube').value),start:input('start').valueAsNumber,
         rutubeStart:input('rutubeStart').valueAsNumber}
-      if (!data.youtube && !data.rutube) throw Error('Нужна хотя бы одна ссылка')
+      if (!data.youtube && !data.rutube) throw Error(UI.oneLink)
       if (data.rutubeKey && (data.rutubeKey!==song.rutubeKey || data.rutube!==song.rutube) &&
-        !confirm('Все посетители каталога получат ссылку и ключ к приватному видео Rutube. Опубликовать?')) return
+        !confirm(UI.shareKey)) return
       await verifySources(form,{...data,title:song.title},song)
       await post('admin/sources',data)
       Object.assign(song,data)
-      output.textContent = 'Сохранено'
+      output.textContent = UI.saved
       window.dispatchEvent(new Event('catalogchange'))
     } catch (e) {
       if ((e as Error).name !== 'AbortError') output.textContent = (e as Error).message
@@ -145,12 +145,12 @@ async function review() {
     line.textContent = name+' · '+[stat.starts,stat.finishes,stat.previews,stat.visitors].join(' / ')
     content.querySelector('#stats')!.append(line)
   }
-  content.append(button('Выйти',async()=>{ await post('admin/logout',{}); panel.close() }))
+  content.append(button(UI.logout,async()=>{ await post('admin/logout',{}); panel.close() }))
 }
 document.querySelector<HTMLButtonElement>('#admin')!.onclick = () => {
   stopSample()
-  content.textContent = 'Загрузка…'
+  content.textContent = UI.loading
   panel.showModal()
-  review().catch(()=>{ content.textContent = 'Сервер недоступен' })
+  review().catch(()=>{ content.textContent = UI.offline })
 }
 document.querySelectorAll<HTMLButtonElement>('.dismiss').forEach(b=>b.onclick=()=>b.closest('dialog')!.close())

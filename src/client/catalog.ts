@@ -2,7 +2,39 @@ import type { Song } from '../types'
 import { suggestTitle, trackAsset, songs, refresh, lastPlay, popularity, addSong, removeSong } from './library'
 import { createIcons, Play, Trash2 } from 'lucide'
 const sound = document.querySelector<HTMLButtonElement>('#sound')!
+const previews = new Map<string, HTMLVideoElement>()
+// Start the timeout only when a lazy image is actually in view.
+const visibleCovers = new IntersectionObserver(entries=>{
+  for (const {target,isIntersecting} of entries) {
+    if (!isIntersecting) continue
+    const img = target as HTMLImageElement
+    visibleCovers.unobserve(img)
+    if (!img.complete) watchCover(img)
+  }
+})
+
+function watchCover(img:HTMLImageElement) {
+  const src = img.src
+  window.setTimeout(()=>{
+    if (img.isConnected && !img.complete && img.src===src) useBackup(img)
+  },img.dataset.s3 ? 2500 : 4000)
+}
+
+function useBackup(img:HTMLImageElement) {
+  if (img.dataset.s3) {
+    img.src = img.dataset.s3
+    delete img.dataset.s3
+    watchCover(img)
+    return
+  }
+  const url = img.dataset.backup
+  if (!url) return img.remove()
+  delete img.dataset.backup
+  img.src = url
+}
+
 let active: HTMLVideoElement | undefined
+let preparing = false
 let hoverTimer = 0
 let muted = false
 let blocked = false
@@ -10,8 +42,8 @@ let blocked = false
 function updateSound() {
   const audible = !muted && !blocked
   sound.setAttribute('aria-checked', String(audible))
-  sound.querySelector('span')!.textContent = blocked ? 'Включить звук' : 'Звук превью'
-  sound.title = audible ? 'Наведи на трек, чтобы послушать фрагмент' : 'Включить звук при наведении на трек'
+  sound.querySelector('span')!.textContent = blocked ? UI.enableSound : UI.sound
+  sound.title = audible ? UI.hover : UI.enableHover
   if (active) active.muted = !audible
 }
 sound.onclick = () => {
@@ -32,6 +64,7 @@ function restorePreviewSound(event: Event) {
 
 export function stopSample() {
   clearTimeout(hoverTimer)
+  preparing = false
   if (!active) return
   const video = active
   active = undefined
@@ -40,6 +73,22 @@ export function stopSample() {
   video.classList.remove('playing')
   video.removeAttribute('src')
   video.load()
+}
+
+export function playSetupSample(song: Song) {
+  const video = previews.get(song.id)
+  const url = song.r2?.preview || song.preview
+  if (!video || !url || muted || document.hidden) return stopSample()
+  if (active !== video) stopSample()
+  clearTimeout(hoverTimer)
+  preparing = true
+  active = video
+  if (!video.src || video.error) video.src = url
+  void playSample(video)
+}
+
+function stopHover() {
+  if (!preparing) stopSample()
 }
 
 function sample(video: HTMLVideoElement, url: string) {
@@ -77,6 +126,8 @@ let playSong: (song: Song) => void
 
 export function renderCatalog() {
   stopSample()
+  visibleCovers.disconnect()
+  previews.clear()
   grid.replaceChildren()
   const items = songs.filter(s=>(level.value === '' || s.level === Number(level.value))
     && (sort.value !== 'mine' || s.personal) && (sort.value !== 'recent' || lastPlay(s)))
@@ -98,7 +149,7 @@ export function renderCatalog() {
       <span class="launch"><i data-lucide="play"></i></span>`
     card.querySelector('b')!.textContent = song.title
     card.querySelector('.details span')!.textContent = song.artist
-    card.querySelector('.difficulty')!.textContent = ['Фристайл','Легко','Средне','Сложно'][song.level]
+    card.querySelector('.difficulty')!.textContent = [UI.freestyle,UI.easy,UI.medium,UI.hard][song.level]
     const seconds = Math.round(song.duration)
     card.querySelector('.duration')!.textContent = seconds ? Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0') : ''
     const img = new Image()
@@ -108,22 +159,24 @@ export function renderCatalog() {
     if (!song.personal || song.youtube) {
       const local = song.personal ? 'https://i.ytimg.com/vi/'+song.youtube+'/hqdefault.jpg'
         : song.coverUrl || (song.base ? song.base+'/cover.jpg' : '/'+song.id+'.jpg')
-      // Reuse the catalog connection instead of waiting for a slow CDN handshake.
-      const mirror = trackAsset(song,'jpg')
-      img.onerror = () => {
-        if (mirror && img.src !== mirror) img.src = mirror
-        else img.remove()
+      const asset = trackAsset(song,'jpg')
+      if (asset) {
+        img.dataset.s3 = asset.s3
+        img.dataset.backup = local
+        visibleCovers.observe(img)
       }
-      img.src = local
+      img.onerror = () => useBackup(img)
+      img.src = asset?.cdn || local
       card.prepend(img)
     }
     const url = song.r2?.preview || song.preview
     if (url) {
       const video = document.createElement('video')
+      previews.set(song.id,video)
       video.playsInline = true
       video.preload = 'none'
       video.loop = true
-      video.onerror = () => {
+      video.onstalled = video.onerror = () => {
         if (active !== video || !song.preview || video.src !== url || !song.r2?.preview) return
         video.src = song.preview
         void playSample(video)
@@ -131,8 +184,8 @@ export function renderCatalog() {
       card.append(video)
       const listen = document.createElement('button')
       listen.className = 'listen'
-      listen.textContent = 'Слушать'
-      listen.setAttribute('aria-label','Превью '+song.title)
+      listen.textContent = UI.listen
+      listen.setAttribute('aria-label',UI.preview+song.title)
       listen.setAttribute('aria-pressed','false')
       listen.onclick = () => {
         if (active===video) return stopSample()
@@ -146,29 +199,26 @@ export function renderCatalog() {
       video.onplaying = () => { if (active === video) video.classList.add('playing') }
       card.onpointerenter = e => { if (e.pointerType !== 'touch') sample(video,url) }
       card.onfocus = () => { if (card.matches(':focus-visible')) sample(video,url) }
-      card.onpointerleave = e => { if (e.pointerType!=='touch' && active===video) stopSample() }
-      card.onblur = () => { if (active===video) stopSample() }
+      card.onpointerleave = e => { if (e.pointerType!=='touch' && active===video) stopHover() }
+      card.onblur = () => { if (active===video) stopHover() }
     }
     if (song.personal) {
       const remove = document.createElement('button')
-      remove.title = 'Убрать из моих треков'
+      remove.title = UI.removeMine
       remove.className = 'remove'
       remove.innerHTML = '<i data-lucide="trash-2"></i>'
       remove.onclick = async () => {
-        if (!confirm('Удалить «'+song.title+'» из этого браузера?')) return
+        if (!confirm(UI.remove+song.title+UI.fromBrowser)) return
         await removeSong(song)
         renderCatalog()
       }
       wrap.append(remove)
     }
-    card.onclick = () => {
-      stopSample()
-      playSong(song)
-    }
+    card.onclick = () => playSong(song)
     wrap.prepend(card)
     grid.append(wrap)
   }
-  if (!items.length) grid.insertAdjacentHTML('beforeend','<p class="empty">Здесь пока нет треков</p>')
+  if (!items.length) grid.insertAdjacentHTML('beforeend',`<p class="empty">${UI.empty}</p>`)
   createIcons({icons:{Play,Trash2}, root:grid})
 }
 
@@ -218,8 +268,8 @@ export function catalog(launch: (song: Song) => void) {
     output.textContent = ''
     try {
       const {song,warning} = await addSong(form)
-      note.textContent = song.pending ? 'Сохранено в браузере. Повторим отправку при следующем входе.' : 'Трек добавлен и отправлен на проверку.'
-      if (warning) note.textContent += ' Одну ссылку пропустили. '+warning
+      note.textContent = song.pending ? UI.savedLocal : UI.submitted
+      if (warning) note.textContent += UI.skipped+warning
       sort.value = 'all'
       level.value = ''
       form.reset()
@@ -234,7 +284,7 @@ export function catalog(launch: (song: Song) => void) {
       }
     } finally { submit.disabled = false }
   }
-  window.addEventListener('blur',stopSample)
+  window.addEventListener('blur',stopHover)
   document.addEventListener('click',restorePreviewSound)
   document.addEventListener('keydown',restorePreviewSound)
   async function reload() {

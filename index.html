@@ -1,22 +1,22 @@
 <!doctype html>
-<html lang="ru" data-assets="__ASSET_ORIGIN__">
+<html lang="{{lang}}" data-assets="__ASSET_ORIGIN__">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
   <meta name="theme-color" content="#ff6029">
-  <title>MOVE! — танцевальная игра с камерой для одного или двоих</title>
-  <meta name="description" content="Танцуй один или с друзьями прямо в браузере. Выбирай трек, повторяй движения и собирай звёзды. Для игры нужна только веб-камера.">
+  <title>{{title}}</title>
+  <meta name="description" content="{{description}}">
   <link rel="canonical" href="__SITE_ORIGIN__/">
   <meta property="og:type" content="website">
-  <meta property="og:locale" content="ru_RU">
+  <meta property="og:locale" content="{{locale}}">
   <meta property="og:site_name" content="MOVE!">
   <meta property="og:url" content="__SITE_ORIGIN__/">
-  <meta property="og:title" content="MOVE! — танцевальная игра для вечеринки">
-  <meta property="og:description" content="Выбери трек и повторяй движения перед камерой. Играй один или устрой танцевальный батл на двоих прямо в браузере.">
+  <meta property="og:title" content="{{socialTitle}}">
+  <meta property="og:description" content="{{socialDescription}}">
   <meta property="og:image" content="__SITE_ORIGIN__/move-preview.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="MOVE! — танцевальная игра для одного или двоих">
+  <meta property="og:image:alt" content="{{imageAlt}}">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%23ceff32'/><path d='M28 5 10 38h17l-5 22 32-37H36L46 5Z'/></svg>">
   <script type="module" src="/src/client/main.ts"></script>
@@ -26,52 +26,52 @@
     <header>
       <div class="logo"><svg viewBox="0 0 54 54"><path d="M1 22h7v13H1zm10-9h7v30h-7zM21 2h7v50h-7zm10 13h7v25h-7zm10 6h7v13h-7z"/></svg>MOVE!</div>
       <a class="sponsor" href="__SPONSOR_URL__" target="_blank" rel="noopener noreferrer"
-        aria-label="Спонсор игры Code Bricks — открыть YouTube-канал в новой вкладке" title="Code Bricks на YouTube">
+        aria-label="{{sponsorLink}}" title="{{onYouTube}}">
         <img src="/codebricks.svg" alt="" width="40" height="40">
-        <span>Спонсор игры<strong>Code Bricks ↗</strong></span>
+        <span>{{sponsor}}<strong>Code Bricks ↗</strong></span>
       </a>
-      <button id="sound" role="switch" aria-checked="true" aria-label="Звук превью" title="Наведи на трек, чтобы послушать фрагмент">
-        <i data-lucide="volume-2"></i><i data-lucide="volume-x"></i><span>Звук превью</span>
+      <button id="sound" role="switch" aria-checked="true" aria-label="{{sound}}" title="{{hover}}">
+        <i data-lucide="volume-2"></i><i data-lucide="volume-x"></i><span>{{sound}}</span>
       </button>
       <nav>
-        <button id="import" aria-label="Добавить трек" title="Добавить трек" aria-haspopup="dialog"><i data-lucide="plus"></i><span>Добавить</span></button>
-        <button id="ranking" aria-label="Рекорды"><i data-lucide="trophy"></i><span>Рекорды</span></button>
-        <button id="help" aria-label="Как играть"><i data-lucide="circle-help"></i><span>Как играть</span></button>
-        <button id="support" aria-label="Поддержка" title="Поддержка" aria-haspopup="dialog"><i data-lucide="message-circle"></i><span>Поддержка</span></button>
-        <button class="full round" title="На весь экран"><i data-lucide="maximize"></i></button>
+        <button id="import" aria-label="{{addTrack}}" title="{{addTrack}}" aria-haspopup="dialog"><i data-lucide="plus"></i><span>{{add}}</span></button>
+        <button id="ranking" aria-label="{{records}}"><i data-lucide="trophy"></i><span>{{records}}</span></button>
+        <button id="help" aria-label="{{help}}"><i data-lucide="circle-help"></i><span>{{help}}</span></button>
+        <button id="support" aria-label="{{support}}" title="{{support}}" aria-haspopup="dialog"><i data-lucide="message-circle"></i><span>{{support}}</span></button>
+        <button class="full round" title="{{full}}"><i data-lucide="maximize"></i></button>
       </nav>
     </header>
     <section class="library">
       <div class="picker">
-        <h1>Выбери трек <svg class="smile" viewBox="0 0 100 100">
+        <h1>{{choose}} <svg class="smile" viewBox="0 0 100 100">
           <circle cx="50" cy="50" r="47" fill="#d2ff3f" stroke="currentColor" stroke-width="4"/>
           <g fill="currentColor"><ellipse cx="36" cy="36" rx="5" ry="13"/><ellipse cx="62" cy="36" rx="5" ry="13"/></g>
           <path d="M21 56C26 84 68 90 80 54M15 59l11-6m48-2 12 6" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round"/>
         </svg></h1>
-        <div class="modes" role="group" aria-label="Режим игры">
-          <button aria-pressed="true" id="solo"><i data-lucide="user-round"></i>1 игрок</button>
-          <button aria-pressed="false" id="duo"><i data-lucide="users-round"></i>2 игрока</button>
-          <button aria-pressed="false" id="preview" title="Без камеры"><i data-lucide="circle-play"></i>Просмотр</button>
+        <div class="modes" role="group" aria-label="{{mode}}">
+          <button aria-pressed="true" id="solo"><i data-lucide="user-round"></i>{{single}}</button>
+          <button aria-pressed="false" id="duo"><i data-lucide="users-round"></i>{{double}}</button>
+          <button aria-pressed="false" id="preview" title="{{noCamera}}"><i data-lucide="circle-play"></i>{{watch}}</button>
         </div>
       </div>
       <div class="filters">
-        <select id="sort" aria-label="Сортировка">
-          <option value="all">Все треки</option>
-          <option value="popular">Популярные</option>
-          <option value="recent">Недавно запускал</option>
-          <option value="mine">Мои треки</option>
+        <select id="sort" aria-label="{{sorting}}">
+          <option value="all">{{all}}</option>
+          <option value="popular">{{popular}}</option>
+          <option value="recent">{{recent}}</option>
+          <option value="mine">{{mine}}</option>
         </select>
-        <select id="level" aria-label="Сложность">
-          <option value="">Любая сложность</option>
-          <option value="1">Легко</option><option value="2">Средне</option>
-          <option value="3">Сложно</option><option value="0">Фристайл</option>
+        <select id="level" aria-label="{{difficulty}}">
+          <option value="">{{any}}</option>
+          <option value="1">{{easy}}</option><option value="2">{{medium}}</option>
+          <option value="3">{{hard}}</option><option value="0">{{freestyle}}</option>
         </select>
-        <button id="fx" aria-pressed="true" aria-label="Звуки наград" title="Звуки наград"><i data-lucide="music-2"></i><span>Звуки наград</span></button>
+        <button id="fx" aria-pressed="true" aria-label="{{effects}}" title="{{effects}}"><i data-lucide="music-2"></i><span>{{effects}}</span></button>
       </div>
       <p id="library-note" role="status"></p>
       <div id="songs"></div>
     </section>
-    <button id="admin" title="Администратор" aria-label="Администратор"><i data-lucide="lock-keyhole"></i></button>
+    <button id="admin" title="{{admin}}" aria-label="{{admin}}"><i data-lucide="lock-keyhole"></i></button>
   </main>
   <canvas id="sparks" aria-hidden="true" hidden></canvas>
   <section id="stage" hidden>
@@ -80,23 +80,23 @@
         <div id="online"></div>
         <video id="clip" playsinline hidden></video>
       </div>
-      <canvas id="reference" width="520" height="820" hidden aria-label="Скелеты танцоров в ролике"></canvas>
-      <canvas id="feed" hidden aria-label="Игроки и их движения"></canvas>
+      <canvas id="reference" width="520" height="820" hidden aria-label="{{coachPoses}}"></canvas>
+      <canvas id="feed" hidden aria-label="{{yourPoses}}"></canvas>
       <div class="hud">
-        <div id="meters"></div>
+        <div id="meters" data-freestyle="{{freestyle}}"></div>
         <div class="tools">
-          <div id="source" role="group" aria-label="Источник видео" hidden>
-            <span>Источник</span>
-            <button>Сервер</button>
+          <div id="source" role="group" aria-label="{{videoSource}}" hidden>
+            <span>{{source}}</span>
+            <button>{{server}}</button>
             <button>YouTube</button>
             <button>Rutube</button>
           </div>
           <div class="debug-controls">
-            <button id="debug" aria-label="Отладка" aria-pressed="false" aria-keyshortcuts="D" title="Отладка (D)"><i data-lucide="scan-line"></i><span>Отладка</span></button>
+            <button id="debug" aria-label="{{debug}}" aria-pressed="false" aria-keyshortcuts="D" title="{{debugKey}}"><i data-lucide="scan-line"></i><span>{{debug}}</span></button>
           </div>
-          <button id="pause" class="round" title="Пауза (пробел)"><i data-lucide="pause"></i></button>
-          <button class="full round" title="На весь экран"><i data-lucide="maximize"></i></button>
-          <button class="round exit" title="В меню"><i data-lucide="x"></i></button>
+          <button id="pause" class="round" title="{{pauseKey}}"><i data-lucide="pause"></i></button>
+          <button class="full round" title="{{full}}"><i data-lucide="maximize"></i></button>
+          <button class="round exit" title="{{menu}}"><i data-lucide="x"></i></button>
         </div>
       </div>
       <div id="timeline">
@@ -105,111 +105,111 @@
           <p></p>
         </details>
         <span id="track-warning" role="status"></span>
-        <button id="reconnect" hidden>Вернуть камеру</button>
+        <button id="reconnect" hidden>{{reconnect}}</button>
         <span id="notice" role="status"></span>
         <div id="bar"></div>
       </div>
       <div id="break" hidden>
-        <h2>Пауза</h2>
-        <button id="resume" class="primary"><i data-lucide="play"></i>Продолжить</button>
-        <button class="exit">В меню</button>
+        <h2>{{pause}}</h2>
+        <button id="resume" class="primary"><i data-lucide="play"></i>{{resume}}</button>
+        <button class="exit">{{menu}}</button>
       </div>
     </div>
   </section>
   <section id="setup" hidden>
-    <button class="round exit" title="В меню"><i data-lucide="x"></i></button>
-    <h2>Встаньте в кадр</h2>
+    <button class="round exit" title="{{menu}}"><i data-lucide="x"></i></button>
+    <h2>{{frameBoth}}</h2>
     <p id="status" role="status"></p>
-    <button id="retry-model" hidden>Повторить запуск распознавания</button>
+    <button id="retry-model" hidden>{{retryModel}}</button>
     <div id="monitor">
       <video id="camera" autoplay muted playsinline></video>
       <canvas></canvas>
       <div id="countdown" role="timer" aria-live="polite" hidden></div>
     </div>
     <div id="setup-actions" hidden>
-      <button class="primary" id="pause-start"><i data-lucide="pause"></i>Пауза</button>
-      <button class="primary" id="continue" hidden><i data-lucide="play"></i>Продолжить</button>
-      <button class="primary" id="start-now" title="Пропустить отсчёт"><i data-lucide="play"></i>Старт</button>
+      <button class="primary" id="pause-start"><i data-lucide="pause"></i>{{pause}}</button>
+      <button class="primary" id="continue" hidden><i data-lucide="play"></i>{{resume}}</button>
+      <button class="primary" id="start-now" title="{{skip}}"><i data-lucide="play"></i>{{start}}</button>
     </div>
     <div class="setup-options">
-      <label class="setup-debug"><input id="debug-mode" type="checkbox">Отладка (D)</label>
-      <div id="debug-options" role="group" aria-label="Отображение в отладке" hidden>
-        <button id="debug-reference" aria-label="Эталон" aria-pressed="true" aria-controls="reference" title="Показывать скелеты танцоров слева"><i data-lucide="person-standing"></i><span>Эталон</span></button>
-        <button id="debug-camera" aria-label="Видео камеры" aria-pressed="true" aria-controls="feed camera" title="Показывать видео с камеры под скелетом игрока"><i data-lucide="video"></i><span>Видео камеры</span></button>
+      <label class="setup-debug"><input id="debug-mode" type="checkbox">{{debugKey}}</label>
+      <div id="debug-options" role="group" aria-label="{{debugDisplay}}" hidden>
+        <button id="debug-reference" aria-label="{{reference}}" aria-pressed="true" aria-controls="reference" title="{{showCoaches}}"><i data-lucide="person-standing"></i><span>{{reference}}</span></button>
+        <button id="debug-camera" aria-label="{{camera}}" aria-pressed="true" aria-controls="feed camera" title="{{showCamera}}"><i data-lucide="video"></i><span>{{camera}}</span></button>
       </div>
     </div>
-    <p class="privacy">Видео с камеры остаётся на устройстве</p>
+    <p class="privacy">{{privacy}}</p>
   </section>
   <dialog id="modal">
-    <button class="round" id="close" title="Закрыть"><i data-lucide="x"></i></button>
+    <button class="round" id="close" title="{{close}}"><i data-lucide="x"></i></button>
     <h2></h2>
     <div id="content"></div>
-    <button id="again" class="primary">Ещё раз</button>
+    <button id="again" class="primary">{{again}}</button>
   </dialog>
   <dialog id="editor">
-    <button class="round dismiss" title="Закрыть"><i data-lucide="x"></i></button>
-    <h2>Добавить трек</h2>
+    <button class="round dismiss" title="{{close}}"><i data-lucide="x"></i></button>
+    <h2>{{addTrack}}</h2>
     <form id="new-song">
       <div class="import-fields">
-        <label><span>Ссылка на видео <span class="required" aria-hidden="true">*</span></span>
-          <input name="url" inputmode="url" autocomplete="off" placeholder="YouTube или Rutube" aria-describedby="link-hint">
+        <label><span>{{videoLink}} <span class="required" aria-hidden="true">*</span></span>
+          <input name="url" inputmode="url" autocomplete="off" placeholder="{{platforms}}" aria-describedby="link-hint">
         </label>
-        <p id="link-hint">Нужна одна рабочая ссылка на YouTube или Rutube. Можно взять её из пакета MOVE!</p>
-        <label><span>Название <span class="required" aria-hidden="true">*</span></span>
-          <input name="title" required maxlength="70" placeholder="Мой танец">
+        <p id="link-hint">{{linkHelp}}</p>
+        <label><span>{{trackName}} <span class="required" aria-hidden="true">*</span></span>
+          <input name="title" required maxlength="70" placeholder="{{myDance}}">
         </label>
-        <details><summary>Вторая ссылка (опционально)</summary>
-          <label>Та же запись на другом сервисе<input name="mirror" inputmode="url" autocomplete="off" placeholder="YouTube или Rutube"></label>
+        <details><summary>{{otherLink}}</summary>
+          <label>{{sameVideo}}<input name="mirror" inputmode="url" autocomplete="off" placeholder="{{platforms}}"></label>
         </details>
-        <details><summary>Файл движений (опционально)</summary>
-          <label>Пакет MOVE! или JSON<input type="file" name="file" accept=".json,application/json"></label>
-          <p>Без файла включится фристайл. В этом режиме очки дают за размах и непрерывность движений.</p>
+        <details><summary>{{motionFile}}</summary>
+          <label>{{packageFile}}<input type="file" name="file" accept=".json,application/json"></label>
+          <p>{{freeHelp}}</p>
         </details>
-        <details><summary>Пропустить вступление</summary>
-          <label>Начало танца, сек. (опционально)<input type="number" step="0.1" min="0" name="start" placeholder="0"></label>
-          <label>Начало на Rutube, сек. (опционально)<input type="number" step="0.1" min="0" name="rutubeStart" placeholder="Как в основном видео"></label>
+        <details><summary>{{skipIntro}}</summary>
+          <label>{{danceStart}}<input type="number" step="0.1" min="0" name="start" placeholder="0"></label>
+          <label>{{rutubeStart}}<input type="number" step="0.1" min="0" name="rutubeStart" placeholder="{{sameStart}}"></label>
         </details>
         <details class="playback-tip">
-          <summary>Как проверить ссылку и звук</summary>
-          <p>В этом браузере войди в аккаунт на
-            <a href="https://www.youtube.com/" target="_blank" rel="noopener noreferrer">YouTube</a> или
-            <a href="https://rutube.ru/" target="_blank" rel="noopener noreferrer">Rutube</a> — там, откуда берёшь ролик.</p>
-          <p>Чтобы было меньше рекламы, проверь, включён ли
+          <summary>{{checkAudio}}</summary>
+          <p>{{signIn}}
+            <a href="https://www.youtube.com/" target="_blank" rel="noopener noreferrer">YouTube</a> {{or}}
+            <a href="https://rutube.ru/" target="_blank" rel="noopener noreferrer">Rutube</a> {{originHint}}</p>
+          <p>{{ads}}
             <a href="https://github.com/gorhill/uBlock" target="_blank" rel="noopener noreferrer">uBlock Origin</a>
-            (для Chrome — <a href="https://github.com/uBlockOrigin/uBOL-home" target="_blank" rel="noopener noreferrer">Lite</a>).</p>
+            {{chrome}} <a href="https://github.com/uBlockOrigin/uBOL-home" target="_blank" rel="noopener noreferrer">Lite</a>).</p>
         </details>
-        <p>Трек сохранится в этом браузере. Название, ссылки и файл движений получит администратор для проверки. Запись камеры не отправляется.</p>
+        <p>{{submissionPrivacy}}</p>
         <output role="status"></output>
       </div>
-      <button type="submit" class="primary">Добавить трек</button>
+      <button type="submit" class="primary">{{addTrack}}</button>
     </form>
   </dialog>
   <dialog id="support-dialog" aria-labelledby="support-title">
-    <button class="round dismiss" title="Закрыть"><i data-lucide="x"></i></button>
-    <h2 id="support-title">Поддержка</h2>
+    <button class="round dismiss" title="{{close}}"><i data-lucide="x"></i></button>
+    <h2 id="support-title">{{support}}</h2>
     <form class="ym-hide-content">
-      <label>Email для ответа<input type="email" name="email" maxlength="254" required autocomplete="email" placeholder="name@example.com"></label>
-      <label>Сообщение<textarea name="message" rows="5" maxlength="2000" required placeholder="Расскажи о проблеме или предложи идею"></textarea></label>
-      <p>Администратор игры получит твой email и сообщение. Не отправляй пароли и коды доступа.</p>
+      <label>{{replyEmail}}<input type="email" name="email" maxlength="254" required autocomplete="email" placeholder="name@example.com"></label>
+      <label>{{message}}<textarea name="message" rows="5" maxlength="2000" required placeholder="{{idea}}"></textarea></label>
+      <p>{{supportPrivacy}}</p>
       <output></output>
-      <button class="primary">Отправить</button>
+      <button class="primary">{{send}}</button>
     </form>
-    <p role="status" hidden>Спасибо! Сообщение отправлено администратору.</p>
+    <p role="status" hidden>{{thanks}}</p>
   </dialog>
   <dialog id="management" class="ym-hide-content">
-    <button class="round dismiss" title="Закрыть"><i data-lucide="x"></i></button>
-    <h2>Управление</h2>
+    <button class="round dismiss" title="{{close}}"><i data-lucide="x"></i></button>
+    <h2>{{management}}</h2>
     <section id="admin-content"></section>
   </dialog>
   <template id="instructions">
     <ol>
-      <li>Выбери количество игроков, нажми на трек и разреши доступ к камере. Начнётся отсчёт от 10 до 1. Чтобы пропустить его, нажми «Старт». Без доступа к камере откроется просмотр без очков.</li>
-      <li>Достаточно попасть в кадр по пояс. Очки зависят от движений плеч и рук. Чтобы проверить кадр, нажми «Пауза», затем «Продолжить». Вдвоём оставайтесь каждый на своей половине экрана.</li>
-      <li>Повторяй движения как в зеркале. Если в ролике несколько танцоров, засчитывается лучшее совпадение с любым из них. В одиночку собирай до пяти звёзд. Каждая звезда — 15% от максимума за песню.</li>
-      <li>В дуэте «Левый» и «Правый» получают до 100 очков каждые полсекунды. От 66% начинается серия. Побеждает игрок с наибольшим счётом.</li>
+      <li>{{instructionsStart}}</li>
+      <li>{{instructionsFrame}}</li>
+      <li>{{instructionsSolo}}</li>
+      <li>{{instructionsDuo}}</li>
     </ol>
-    <p>Сложность зависит от скорости движений рук в эталоне. Во фристайле набирай очки за активность и размах рук. Чтобы добавить трек, нажми «+» в шапке каталога.</p>
-    <p>Пробел ставит танец на паузу. Включи «Отладку» на экране подготовки или в плеере. Горячая клавиша — D. «Эталон» показывает скелеты танцоров слева. Выключи «Видео камеры», чтобы справа остались только скелеты игроков. Камера продолжит распознавать движения. В режиме «Просмотр» доступен только эталон, камера и подсчёт очков отключены.</p>
+    <p>{{instructionsDifficulty}}</p>
+    <p>{{instructionsDebug}}</p>
   </template>
 </body>
 </html>

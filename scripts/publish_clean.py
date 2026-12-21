@@ -47,11 +47,11 @@ def publish(name):
     entry = json.loads(staging.read_text())[name]
     if remote() != saved:
         sys.exit('Список R2 изменился во время загрузки')
-    run('bash', 'scripts/deploy.sh', 'video')
+    run('bash', 'scripts/deploy.sh', 'previews')
     result = subprocess.check_output(['ssh', host,
-        f'cd /opts/justdance/videos && md5sum {file.name} previews/{file.name}'], text=True)
-    if [line.split()[0] for line in result.splitlines()] != [checksum(file), checksum(preview)]:
-        sys.exit(f'{name}: контрольные суммы на VPS не совпали')
+        f'cd /opts/justdance/videos/previews && md5sum {preview.name}'], text=True)
+    if result.split()[0] != checksum(preview):
+        sys.exit(f'{name}: контрольная сумма превью на VPS не совпала')
     run('bash', 'scripts/deploy.sh', 'r2')
     if remote() != json.loads(staging.read_text()):
         sys.exit('Список R2 на VPS не совпал с опубликованным')

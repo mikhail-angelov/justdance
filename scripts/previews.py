@@ -29,11 +29,12 @@ def preview(source):
     print(f"{source.stem}: {dest.stat().st_size // 1024} KiB", flush=True)
 
 
-track = os.environ.get("TRACK")
-if track and not re.fullmatch(r"[a-zA-Z0-9_-]{1,90}", track):
-    sys.exit("Укажи TRACK с ID трека")
-files = [videos / (track + ".mp4")] if track else sorted(videos.glob("*.mp4"))
-if not files:
-    sys.exit("Сначала подготовь видео")
-for file in files:
-    preview(file)
+if __name__ == "__main__":
+    track = os.environ.get("TRACK")
+    if track and not re.fullmatch(r"[a-zA-Z0-9_-]{1,90}", track):
+        sys.exit("Укажи TRACK с ID трека")
+    files = [videos / (track + ".mp4")] if track else sorted(videos.glob("*.mp4"))
+    if not files:
+        sys.exit("Сначала подготовь видео")
+    for file in files:
+        preview(file)

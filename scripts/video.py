@@ -57,7 +57,8 @@ def normalize(song, source):
                 "ffmpeg", "-v", "error", "-xerror", "-ss", str(start), "-i", str(source),
                 "-t", str(duration), "-map", "0:v:0", "-map", "0:a:0", "-map_metadata", "-1",
                 "-map_chapters", "-1", "-metadata", "comment=" + marker(song),
-                "-vf", "fps=30,scale=1280:720:force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1",
+                # Hold the first frame when the video stream starts after the audio.
+                "-vf", "fps=30:start_time=0,scale=1280:720:force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1",
                 *encoder, "-maxrate", "4M", "-bufsize", "8M", "-pix_fmt", "yuv420p", "-g", "60",
                 "-c:a", "aac", "-b:a", "128k", "-ac", "2", "-movflags", "+faststart", str(encoded)
             ], check=True)

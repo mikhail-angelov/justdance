@@ -100,8 +100,8 @@ export class Score {
       const match = this.samples ? this.sum/this.samples : 0
       this.accuracy = Math.round(100 * (track ? match : freestyle))
       this.earned = Math.round(100 * (track ? Math.max(match, .55*freestyle+.45*match) : freestyle))
-      this.feedback = !this.samples ? '' : this.accuracy >= 85 ? 'Идеально!' :
-        this.accuracy >= 66 ? 'Круто!' : this.accuracy >= 45 ? 'В ритме' : 'Почти!'
+      this.feedback = !this.samples ? '' : this.accuracy >= 85 ? UI.perfect :
+        this.accuracy >= 66 ? UI.great : this.accuracy >= 45 ? UI.rhythm : UI.almost
       this.combo = this.accuracy >= 66 ? this.combo + 1 : 0
       this.best = Math.max(this.best, this.combo)
       this.points += this.earned
