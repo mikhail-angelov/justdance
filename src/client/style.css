@@ -385,6 +385,27 @@ dialog .stars { margin-block: .45em .7em }
   #playfield:has(#reference[hidden]) #feed, #playfield:has(#feed[hidden]) #reference { grid-column:1/-1 }
 
 }
+/* Keep the whole frame visible behind the player controls. */
+#stage.expanded #playfield { grid-template: minmax(0,1fr) / minmax(0,1fr) }
+#stage.expanded #playfield > * { grid-area: 1 / 1 }
+#stage.expanded #reference, #stage.expanded #feed { width: min(20vw,40vh); height: auto; margin: .5em }
+#stage.expanded #feed { justify-self: end }
+#stage.expanded .hud { align-self: start; pointer-events: none; z-index: 1 }
+#stage.expanded .tools { min-width: 0; flex-shrink: 1 }
+#stage.expanded .tools > * { pointer-events: auto }
+#stage.expanded #timeline {
+  align-self: end; pointer-events: none; z-index: 1;
+  background: #100e11bd; max-height: 45vh; overflow-y: auto;
+}
+#stage.expanded #timeline:has(#bar[hidden]) { margin-bottom: 4em }
+#stage.expanded #source-report, #stage.expanded #reconnect { pointer-events: auto }
+#stage.expanded.idle:where(:has(#break[hidden])) .tools:not(:has(:focus-visible, :active)) { opacity: .18 }
+@media (hover: hover) {
+  #stage.expanded.idle .tools:has(> :hover) { opacity: 1 }
+}
+@media (prefers-reduced-motion:no-preference) {
+  #stage.expanded .tools { transition: opacity .25s }
+}
 /* Library */
 #home { overflow: visible }
 .library { width: 91vw; margin: 1.4vh auto auto; font-size: clamp(14px,1.15vw,22px) }

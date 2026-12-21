@@ -2,7 +2,7 @@ import type { Song, Pose } from '../types'
 import '@fontsource/anton/latin-400.css'
 import '@fontsource-variable/golos-text'
 import './style.css'
-import { createIcons, Music2, Plus, LockKeyhole, ScanLine, PersonStanding, Video, Trophy, CircleHelp, MessageCircle, Maximize, Volume2, VolumeX, UserRound, UsersRound, Play, CirclePlay, Pause, X } from 'lucide'
+import { createElement, createIcons, Music2, Plus, LockKeyhole, ScanLine, PersonStanding, Video, Trophy, CircleHelp, MessageCircle, Maximize, Minimize, Volume2, VolumeX, UserRound, UsersRound, Play, CirclePlay, Pause, X } from 'lucide'
 import { playback } from './playback'
 import { catalog, renderCatalog, playSetupSample, stopSample } from './catalog'
 import { assetOrigin, songs, loadTrack, event, read, post } from './library'
@@ -115,9 +115,41 @@ catalog(selectSong).then(()=>{
   openLocation()
 })
 createIcons({ icons: { Music2, Plus, LockKeyhole, ScanLine, PersonStanding, Video, Trophy, CircleHelp, MessageCircle, Maximize, Volume2, VolumeX, UserRound, UsersRound, Play, CirclePlay, Pause, X } })
-document.querySelectorAll<HTMLButtonElement>('.full').forEach(button => {
-  button.onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()
-})
+const fullButtons = document.querySelectorAll<HTMLButtonElement>('.full')
+let dimTimer = 0
+function revealTools() {
+  if (!stage.classList.contains('expanded')) return
+  stage.classList.remove('idle')
+  clearTimeout(dimTimer)
+  dimTimer = window.setTimeout(() => stage.classList.add('idle'), 2000)
+}
+
+function syncFullscreen(expanded = !!document.fullscreenElement) {
+  stage.classList.toggle('expanded', expanded)
+  for (const button of fullButtons) {
+    button.title = expanded ? UI.exitFull : UI.full
+    button.ariaLabel = button.title
+    button.replaceChildren(createElement(expanded ? Minimize : Maximize, {class:'lucide', 'aria-hidden':'true'}))
+  }
+  revealTools()
+}
+
+async function toggleFullscreen() {
+  if (document.fullscreenElement) return document.exitFullscreen()
+  if (stage.classList.contains('expanded')) return syncFullscreen(false)
+  try {
+    await document.documentElement.requestFullscreen()
+  } catch {
+    // Keep the video edge-to-edge within the viewport when native fullscreen is unavailable.
+    if (!stage.hidden) syncFullscreen(true)
+  }
+}
+
+el('header .full').hidden = !document.fullscreenEnabled
+fullButtons.forEach(button => button.onclick = toggleFullscreen)
+document.addEventListener('fullscreenchange', () => syncFullscreen())
+stage.addEventListener('pointermove', revealTools)
+stage.addEventListener('pointerdown', revealTools)
 
 el('#again').after(el('header .sponsor').cloneNode(true))
 function show(title: string, results = false) {
@@ -290,6 +322,7 @@ function stopCamera() {
 }
 function resetGame(reason: 'exit'|'pagehide'|'finish'|'untracked'|'failed' = 'exit') {
   if (state.phase === 'catalog') return
+  if (!document.fullscreenElement && stage.classList.contains('expanded')) syncFullscreen(false)
   if (reason === 'failed' || (state.started && state.interruptedAt === null)) event(state.song,reason)
   clearTimeout(timer)
   stopEffects()
@@ -640,6 +673,7 @@ function begin() {
 
 function openPlayer() {
   clearTimeout(timer)
+  revealTools()
   stopSample()
   stopEffects()
   el('#source').hidden = true
@@ -708,7 +742,10 @@ window.addEventListener('keydown', e => {
   if (e.code === 'KeyD' && !e.repeat && !e.metaKey && !e.ctrlKey) {
     if (state.phase !== 'catalog') debugMode.click()
   }
-  if (e.key === 'Escape' && state.phase !== 'catalog') exit()
+  if (e.key === 'Escape' && !e.repeat && state.phase !== 'catalog') {
+    if (stage.classList.contains('expanded')) void toggleFullscreen()
+    else exit()
+  }
   if (e.code === 'Space' && state.phase !== 'catalog' && !setupActions.contains(e.target as Node)) {
     e.preventDefault()
     if (!e.repeat) togglePause()

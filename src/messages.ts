@@ -16,6 +16,7 @@ export const messages = {
   help: ["Как играть", "How to play"],
   support: ["Поддержка", "Support"],
   full: ["На весь экран", "Full screen"],
+  exitFull: ["Выйти из полноэкранного режима", "Exit full screen"],
   choose: ["Выбери трек", "Pick a track"],
   mode: ["Режим игры", "Game mode"],
   single: ["1 игрок", "1 player"],
