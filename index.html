@@ -43,7 +43,7 @@
     </header>
     <section class="library">
       <div class="picker">
-        <h1>{{choose}} <svg class="smile" viewBox="0 0 100 100">
+        <h1><span id="catalog-title">{{choose}}</span> <svg class="smile" viewBox="0 0 100 100">
           <circle cx="50" cy="50" r="47" fill="#d2ff3f" stroke="currentColor" stroke-width="4"/>
           <g fill="currentColor"><ellipse cx="36" cy="36" rx="5" ry="13"/><ellipse cx="62" cy="36" rx="5" ry="13"/></g>
           <path d="M21 56C26 84 68 90 80 54M15 59l11-6m48-2 12 6" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round"/>
@@ -55,6 +55,7 @@
         </div>
       </div>
       <div class="filters">
+        <button id="fitness" aria-pressed="false" aria-controls="workouts songs"><i data-lucide="dumbbell"></i><span>{{fitness}}</span></button>
         <select id="sort" aria-label="{{sorting}}">
           <option value="all">{{all}}</option>
           <option value="popular">{{popular}}</option>
@@ -69,6 +70,12 @@
         <button id="fx" aria-pressed="true" aria-label="{{effects}}" title="{{effects}}"><i data-lucide="music-2"></i><span>{{effects}}</span></button>
       </div>
       <p id="library-note" role="status"></p>
+      <section id="workouts" hidden>
+        <h2>{{nonstop}}</h2>
+        <p>{{routineHint}}</p>
+        <div id="durations"></div>
+        <h2>{{programs}}</h2>
+      </section>
       <div id="songs"></div>
     </section>
     <button id="admin" title="{{admin}}" aria-label="{{admin}}"><i data-lucide="lock-keyhole"></i></button>
@@ -100,6 +107,11 @@
         </div>
       </div>
       <div id="timeline">
+        <div id="routine" hidden>
+          <strong id="routine-progress"></strong>
+          <button id="skip-song">{{skipSong}}</button>
+          <button id="finish-workout">{{finishWorkout}}</button>
+        </div>
         <details id="source-report" hidden>
           <summary></summary>
           <p></p>
@@ -114,6 +126,20 @@
         <button id="resume" class="primary"><i data-lucide="play"></i>{{resume}}</button>
         <button class="exit">{{menu}}</button>
       </div>
+    </div>
+  </section>
+  <section id="rest" hidden>
+    <video id="rest-video" playsinline preload="none" aria-hidden="true"></video>
+    <div class="rest-panel">
+      <h2>{{rest}}</h2>
+      <strong id="rest-time" role="timer"></strong>
+      <p id="last-result"></p>
+      <p class="up-next">{{upNext}} · <b id="next-title"></b></p>
+      <div class="rest-actions">
+        <button id="hold-rest">{{pause}}</button>
+        <button id="next-now" class="primary"><i data-lucide="play"></i>{{startNext}}</button>
+      </div>
+      <button id="end-rest">{{finishWorkout}}</button>
     </div>
   </section>
   <section id="setup" hidden>
@@ -151,14 +177,17 @@
     <h2>{{addTrack}}</h2>
     <form id="new-song">
       <div class="import-fields">
-        <label><span>{{videoLink}} <span class="required" aria-hidden="true">*</span></span>
+        <label>{{category}}<select name="category"><option value="dance">{{dances}}</option><option value="fitness">{{fitness}}</option></select></label>
+        <label>{{deviceVideo}}<input type="file" name="video" accept="video/mp4,.mp4"></label>
+        <p id="device-note" hidden>{{deviceNote}}</p>
+        <label class="online-only"><span>{{videoLink}}</span>
           <input name="url" inputmode="url" autocomplete="off" placeholder="{{platforms}}" aria-describedby="link-hint">
         </label>
-        <p id="link-hint">{{linkHelp}}</p>
+        <p id="link-hint" class="online-only">{{linkHelp}}</p>
         <label><span>{{trackName}} <span class="required" aria-hidden="true">*</span></span>
           <input name="title" required maxlength="70" placeholder="{{myDance}}">
         </label>
-        <details><summary>{{otherLink}}</summary>
+        <details class="online-only"><summary>{{otherLink}}</summary>
           <label>{{sameVideo}}<input name="mirror" inputmode="url" autocomplete="off" placeholder="{{platforms}}"></label>
         </details>
         <details><summary>{{motionFile}}</summary>
@@ -167,9 +196,9 @@
         </details>
         <details><summary>{{skipIntro}}</summary>
           <label>{{danceStart}}<input type="number" step="0.1" min="0" name="start" placeholder="0"></label>
-          <label>{{rutubeStart}}<input type="number" step="0.1" min="0" name="rutubeStart" placeholder="{{sameStart}}"></label>
+          <label class="online-only">{{rutubeStart}}<input type="number" step="0.1" min="0" name="rutubeStart" placeholder="{{sameStart}}"></label>
         </details>
-        <details class="playback-tip">
+        <details class="playback-tip online-only">
           <summary>{{checkAudio}}</summary>
           <p>{{signIn}}
             <a href="https://www.youtube.com/" target="_blank" rel="noopener noreferrer">YouTube</a> {{or}}
@@ -178,7 +207,7 @@
             <a href="https://github.com/gorhill/uBlock" target="_blank" rel="noopener noreferrer">uBlock Origin</a>
             {{chrome}} <a href="https://github.com/uBlockOrigin/uBOL-home" target="_blank" rel="noopener noreferrer">Lite</a>).</p>
         </details>
-        <p>{{submissionPrivacy}}</p>
+        <p class="online-only">{{submissionPrivacy}}</p>
         <output role="status"></output>
       </div>
       <button type="submit" class="primary">{{addTrack}}</button>
@@ -204,6 +233,7 @@
   <template id="instructions">
     <ol>
       <li>{{instructionsStart}}</li>
+      <li>{{workoutHelp}}</li>
       <li>{{instructionsFrame}}</li>
       <li>{{instructionsSolo}}</li>
       <li>{{instructionsDuo}}</li>

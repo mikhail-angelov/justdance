@@ -14,6 +14,7 @@ parser = argparse.ArgumentParser()
 parser.add_argument("video", type=Path, nargs="?")
 parser.add_argument("--cover", type=Path)
 parser.add_argument("--title")
+parser.add_argument("--fitness", action="store_true", help="Показать ролик в разделе «Фитнес»")
 parser.add_argument("--artist", default="")
 parser.add_argument("--youtube")
 parser.add_argument("--rutube")
@@ -75,6 +76,8 @@ for video in videos:
     song = dict(id=name, title=title, artist=args.artist, youtube=yt, rutube=ru, start=args.start,
                 rutubeStart=args.start if args.rutube_start is None else args.rutube_start,
                 duration=duration, coaches=args.coaches, poster=args.poster if args.poster is not None else min(20,duration/2))
+    if args.fitness:
+        song["fitness"] = True
     if not 0 <= song["poster"] < duration:
         parser.error("Время обложки должно быть внутри танца")
     if not trimmed(song, info) and (args.start < 0 or duration < 1 or args.start+duration>length+.05):

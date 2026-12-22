@@ -1,12 +1,13 @@
 import type { Song, Track } from '../types'
 import { validTrack } from '../track'
-import { get, set, del } from 'idb-keyval'
+import { get, set, setMany, delMany } from 'idb-keyval'
 import presets from '../../songs.json'
 import { difficulty } from './difficulty'
 import { verifySources } from './sources'
 import { cdnUrl } from './cdn'
 
-export const assetOrigin = document.documentElement.dataset.assets || ''
+const local = import.meta.env.DEV || ['localhost','127.0.0.1','[::1]'].includes(location.hostname)
+export const assetOrigin = local ? '' : document.documentElement.dataset.assets || ''
 
 export function trackAsset(song: Song, ext: 'jpg' | 'json') {
   if (!assetOrigin || song.personal || song.base) return
@@ -103,7 +104,7 @@ export function event(song: Song, action: 'start'|'preview'|'finish'|'interrupte
     try { localStorage.setItem('move.recent',JSON.stringify(recent)) } catch {}
   }
   if (action === 'start') popularity[song.id] = (popularity[song.id] || 0)+1
-  void post('events',{id:song.id,action}).catch(()=>{})
+  if (!song.device) void post('events',{id:song.id,action}).catch(()=>{})
 }
 
 async function submit(song: Song) {
@@ -195,6 +196,43 @@ export async function suggestTitle(raw: string, signal: AbortSignal) {
   if (typeof data.title==='string') return data.title.trim().slice(0,70)
 }
 
+async function addVideo(file: File, title: string, intro: string, fitness: boolean, meta: Partial<Song>, track?: Track) {
+  const player = document.createElement('video')
+  const src = URL.createObjectURL(file)
+  try {
+    await new Promise<void>((resolve,reject)=>{
+      player.preload = 'metadata'
+      player.onloadedmetadata = () => resolve()
+      player.onerror = () => reject(Error(UI.deviceError))
+      player.src = src
+    })
+    if (!player.videoWidth || !Number.isFinite(player.duration)) throw Error(UI.deviceError)
+    // MOVE! packages can accompany either the original or the already trimmed MP4.
+    const trimmed = track && Math.abs(track.frames.length/track.fps-player.duration)<=1
+    const start = Number(intro || (trimmed ? 0 : meta.start ?? 0))
+    if (start<0 || !Number.isFinite(start) || start>=player.duration) throw Error(UI.checkStart)
+    const duration = player.duration-start
+    if (track && Math.abs(track.frames.length/track.fps-duration)>1) throw Error(UI.lengthMismatch)
+    const id = 'my-'+crypto.randomUUID()
+    const song: Song = {id,title,artist:String(meta.artist || 'MP4').slice(0,65),device:true,personal:true,fitness,start,duration,
+      freestyle:!track,level:track ? difficulty(track) : 0}
+    try {
+      await editLibrary(async mine=>{
+        await setMany([['video:'+id,file],[id,track]])
+        mine.unshift(song)
+      })
+    } catch (error) {
+      await delMany(['video:'+id,id]).catch(()=>{})
+      if ((error as Error).name==='QuotaExceededError') throw Error(UI.deviceFull)
+      throw error
+    }
+    songs.unshift(song)
+    return {song,warning:''}
+  } finally {
+    URL.revokeObjectURL(src)
+  }
+}
+
 export async function addSong(form: HTMLFormElement) {
   const fields = new FormData(form)
   const title = String(fields.get('title') || '').trim().slice(0,70)
@@ -210,6 +248,9 @@ export async function addSong(form: HTMLFormElement) {
     track = data.track || data
     if (!validTrack(track)) throw Error(UI.checkJoints)
   }
+  const fitness = fields.get('category')==='fitness'
+  const video = fields.get('video') as File
+  if (video.name) return addVideo(video,title,String(fields.get('start') || ''),fitness,meta,track)
   let youtube = '', rutube = '', rutubeKey = ''
   const issues: string[] = []
   for (const [field,label] of [['url',UI.firstLink],['mirror',UI.secondLink]]) {
@@ -259,7 +300,7 @@ export async function addSong(form: HTMLFormElement) {
     if (duplicate && !(track && duplicate.freestyle)) throw Error(UI.alreadyAdded)
     const id = duplicate?.id || 'my-'+crypto.randomUUID()
     const entry: Song = {
-      ...sources, id, personal:true, freestyle:!track, pending:true, submissionId:crypto.randomUUID(),
+      ...sources, id, fitness, personal:true, freestyle:!track, pending:true, submissionId:crypto.randomUUID(),
       artist:String(meta.artist || (sources.rutube && sources.youtube ? 'YouTube + Rutube' : sources.rutube ? 'Rutube' : 'YouTube')).slice(0,65),
       duration: track ? track.frames.length/track.fps : 0, level:track ? difficulty(track) : 0,
     }
@@ -280,7 +321,7 @@ export async function removeSong(song: Song) {
   await editLibrary(async mine=>{
     const index = mine.findIndex(s=>s.id===song.id && s.submissionId===song.submissionId)
     if (index===-1) return
-    await del(song.id)
+    await delMany([song.id,'video:'+song.id])
     mine.splice(index,1)
   })
   const index = songs.indexOf(song)

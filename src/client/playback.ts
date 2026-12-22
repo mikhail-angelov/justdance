@@ -1,4 +1,5 @@
 import type { Song } from '../types'
+import { get } from 'idb-keyval'
 
 import { loadAPI, rutubeFrame, rutubeMessage, sendRutube, rutube } from './sources'
 
@@ -36,6 +37,7 @@ export function playback(finish: () => void, failed: (message: string) => void, 
   let files: string[] = []
   let fileIndex = 0
   let preloaded: Song | undefined
+  let deviceUrl: string | undefined
   const retryDelays = [500, 1500]
   let retries = 0
   const errors = new Map<Provider,string>()
@@ -245,13 +247,18 @@ export function playback(finish: () => void, failed: (message: string) => void, 
   })
 
   function prepare(next:Song) {
-    close()
+    dispose()
     files = next.r2 ? [next.r2.video] : [next.video,next.local].filter((url): url is string => !!url)
     // On the first visit a service worker may not yet control the page.
     const hash = next.r2?.video.match(/[?&]v=\d+-([a-f0-9]{32})(?:&|$)/)?.[1]
     if (hash && !navigator.serviceWorker?.controller) files.push('/api/r2/'+hash)
     fileIndex = 0
     retries = 0
+  }
+  function dispose() {
+    close()
+    if (deviceUrl) URL.revokeObjectURL(deviceUrl)
+    deviceUrl = undefined
   }
   function preload(next:Song) {
     prepare(next)
@@ -278,8 +285,8 @@ export function playback(finish: () => void, failed: (message: string) => void, 
     advanced=false
     fileIndex = index
     offset = provider==='Rutube' ? song.rutubeStart ?? song.start : song.start
-    if (file && (file!==song.local || !song.original)) offset = 0
-    source.hidden=false
+    if (file && !song.device && (file!==song.local || !song.original)) offset = 0
+    source.hidden=!!song.device
     highlight(provider)
     online.hidden=!!file
     video.hidden=!online.hidden
@@ -402,13 +409,20 @@ export function playback(finish: () => void, failed: (message: string) => void, 
     available=[]
     errors.clear()
     report.open = false
+    if (song.device) {
+      const file = await get<Blob>('video:'+song.id).catch(()=>undefined)
+      if (id!==request) return
+      if (!file) return failed(UI.deviceError)
+      deviceUrl = URL.createObjectURL(file)
+      files = [deviceUrl]
+    }
     if (files.length) available.push(UI.server)
     if (song.youtube) available.push('YouTube')
     if (song.rutube) available.push('Rutube')
     if (!available.length) return failed(UI.noSources+summary())
     for (const button of buttons) button.hidden = !available.some(p=>p===button.textContent)
     highlight()
-    source.hidden = false
+    source.hidden = !!song.device
     if (!files.length && song.youtube && song.rutube) {
       notice.textContent=UI.checkingVideo
       // Probe in this browser. Reachability alone doesn't guarantee an embeddable video.
@@ -421,7 +435,7 @@ export function playback(finish: () => void, failed: (message: string) => void, 
     start(available[0],0,fileIndex)
   }
   return {
-    open,close,play,preload,
+    open,close:dispose,play,preload,
     syncControls() {
       if (!video.hidden) video.controls=!isDance()
     },

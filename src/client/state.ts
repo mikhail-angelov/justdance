@@ -2,7 +2,7 @@ import type { Song, Track } from '../types'
 import type { Framing } from './framing'
 import { Round } from './round'
 
-type Phase = 'catalog' | 'permission' | 'countdown' | 'ready' | 'dance' | 'preview'
+type Phase = 'catalog' | 'permission' | 'countdown' | 'ready' | 'dance' | 'preview' | 'rest'
 export type Players = 0 | 1 | 2
 export type DebugOption = 'debug' | 'camera' | 'reference'
 
@@ -27,6 +27,8 @@ export type State = Readonly<{
 export type Action =
   | {type:'mode', players: Players}
   | {type:'open', song: Song, preview: boolean}
+  | {type:'rest', song: Song, seconds: number}
+  | {type:'next', preview: boolean}
   | {type:'track', track: Track | null}
   | {type:'framing', hints: readonly Framing[]}
   | {type:'score', time: number}
@@ -49,22 +51,26 @@ export function reduce(s: State, action: Action): State {
     case 'open':
       return {...s, ...initialSession, session:s.session+1, song:action.song,
         phase:action.preview || !s.players ? 'preview' : 'permission'}
+    case 'rest':
+      return {...s, ...initialSession, session:s.session+1, song:action.song, seconds:action.seconds, phase:'rest'}
+    case 'next':
+      return s.phase==='rest' ? {...s, paused:false, phase:action.preview ? 'preview' : 'dance'} : s
     case 'close':
       return {...s, ...initialSession, session:s.session+1, phase:'catalog'}
     case 'camera':
       return s.phase === 'permission' ? {...s, phase:'countdown'} : s
     case 'tick':
-      return s.phase === 'countdown' && s.seconds > 1 ? {...s, seconds:s.seconds-1} : s
+      return (s.phase === 'countdown' || s.phase === 'rest') && s.seconds > 1 ? {...s, seconds:s.seconds-1} : s
     case 'play':
       return s.phase === 'countdown' || s.phase === 'ready' ? {...s, phase:'dance'} : s
     case 'started':
       return s.phase === 'dance' ? {...s, started:true} : s
     case 'pause':
       if (s.phase === 'countdown') return {...s, phase:'ready'}
-      return inPlayer(s) ? {...s, paused:true} : s
+      return inPlayer(s) || s.phase==='rest' ? {...s, paused:true} : s
     case 'resume':
       if (s.phase === 'ready') return {...s, phase:'countdown'}
-      return inPlayer(s) ? {...s, paused:false} : s
+      return inPlayer(s) || s.phase==='rest' ? {...s, paused:false} : s
     case 'track':
       return {...s, track:action.track, trackFailed:!action.track}
     case 'framing':

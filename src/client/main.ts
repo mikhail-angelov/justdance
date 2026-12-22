@@ -4,7 +4,8 @@ import '@fontsource-variable/golos-text'
 import './style.css'
 import { createElement, createIcons, Music2, Plus, LockKeyhole, ScanLine, PersonStanding, Video, Trophy, CircleHelp, MessageCircle, Maximize, Minimize, Volume2, VolumeX, UserRound, UsersRound, Play, CirclePlay, Pause, X } from 'lucide'
 import { playback } from './playback'
-import { catalog, renderCatalog, playSetupSample, stopSample } from './catalog'
+import { catalog, renderCatalog, playSetupSample, stopSample, showFitness } from './catalog'
+import { clock, restSeconds, restVideoPath, Workout } from './fitness'
 import { showHall, showPlaces } from './hall'
 import { assetOrigin, songs, loadTrack, event, read, post } from './library'
 import { unlockSound, celebrate, countdownBurst, resultStars, stopEffects } from './effects'
@@ -38,12 +39,20 @@ const reference = el<HTMLCanvasElement>('#reference')
 let referenceFrame = 0
 const status = el('#status'), meters = el('#meters'), countdown = el('#countdown')
 const pause = el('#break')
+const restVideo = el<HTMLVideoElement>('#rest-video')
+const restOrigin = document.documentElement.dataset.assets
+if (restOrigin) restVideo.src = restOrigin + restVideoPath
+else restVideo.hidden = true
 const retryModel = el<HTMLButtonElement>('#retry-model')
 const reconnect = el<HTMLButtonElement>('#reconnect')
 let worker: Worker | undefined
 let modelPlayers = 0
 let modelTimeout = 0
 let timer = 0
+let restEndsAt = 0
+let restPausedAt = 0
+let workout: Workout | undefined
+let progressTimer = 0
 let captureId = 0
 let guide = new FramingGuide()
 
@@ -57,6 +66,24 @@ function dispatch(action: Action) {
   const previous = state
   state = reduce(state,action)
   if (state === previous) return
+  if (state.phase==='rest' && previous.phase!=='rest') {
+    restVideo.currentTime = 0
+    restEndsAt = performance.now() + restSeconds*1000
+  }
+  if (state.phase==='rest' && previous.phase==='rest' && state.paused!==previous.paused) {
+    if (state.paused) restPausedAt = performance.now()
+    else restEndsAt += performance.now() - restPausedAt
+  }
+  if (state.phase!==previous.phase || state.paused!==previous.paused) {
+    if (state.phase==='rest' && !state.paused && restVideo.src && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      restVideo.muted = false
+      void restVideo.play().catch(error=>{
+        if (error.name!=='NotAllowedError' || state.phase!=='rest' || state.paused) return
+        restVideo.muted = true
+        void restVideo.play().catch(()=>{})
+      })
+    } else if (previous.phase==='rest') restVideo.pause()
+  }
   if (state.round !== previous.round) renderMeters(state.round)
   if (action.type === 'framing') return renderFraming()
   if (action.type !== 'tick') renderState()
@@ -69,11 +96,14 @@ function renderState() {
   el('#preview').ariaPressed = String(players === 0)
   home.hidden = phase !== 'catalog'
   stage.hidden = !inPlayer(state)
-  setup.hidden = inPlayer(state) || phase === 'catalog'
+  setup.hidden = inPlayer(state) || phase === 'catalog' || phase === 'rest'
+  el('#rest').hidden = phase !== 'rest'
+  el('#routine').hidden = !workout
+  el('#hold-rest').textContent = paused ? UI.resume : UI.pause
   setupActions.hidden = phase !== 'ready' && phase !== 'countdown'
   countdown.hidden = pauseStart.hidden = phase !== 'countdown'
   continueButton.hidden = phase !== 'ready'
-  pause.hidden = !paused
+  pause.hidden = !paused || phase === 'rest'
   el('#pause').hidden = phase !== 'dance' && interruptedAt === null
   el('#bar').hidden = meters.hidden = phase !== 'dance'
   reconnect.hidden = phase !== 'preview' || interruptedAt === null || state.trackFailed || !worker
@@ -93,12 +123,33 @@ el('#solo').onclick = () => mode(1)
 el('#duo').onclick = () => mode(2)
 el('#preview').onclick = () => mode(0)
 function selectSong(song: Song) {
+  showFitness(!!song.fitness)
   history.pushState({fromMenu:true, count:state.players},'','#track/'+encodeURIComponent(song.id))
   startSong(song)
 }
 
+function startWorkout(next: Workout) {
+  if (!next.queue.length) return
+  if (next.queue.length>1) restVideo.preload = 'auto'
+  history.pushState({fromMenu:true, count:state.players, queue:next.queue.map(s=>s.id)},'','#fitness')
+  workout = next
+  startSong(next.queue[0])
+}
+
 function openLocation() {
   if (state.phase !== 'catalog') resetGame()
+  if (location.hash==='#fitness') {
+    showFitness(true)
+    if (history.state?.queue) {
+      const queue = history.state.queue.flatMap((id:string)=>songs.filter(song=>song.id===id))
+      if (queue.length) {
+        mode(history.state.count)
+        workout = new Workout(queue)
+        startSong(queue[0])
+      }
+    }
+    return
+  }
   if (!location.hash.startsWith('#track/')) return
   const song = songs.find(s=>'#track/'+encodeURIComponent(s.id)===location.hash)
   if (!song) {
@@ -108,10 +159,11 @@ function openLocation() {
   }
   // Shared links open in preview without asking the visitor for camera access.
   if (history.state?.fromMenu) mode(history.state.count)
+  showFitness(!!song.fitness)
   startSong(song,!history.state?.fromMenu)
 }
 
-catalog(selectSong).then(()=>{
+catalog(selectSong,startWorkout).then(()=>{
   window.addEventListener('popstate',openLocation)
   openLocation()
 })
@@ -304,10 +356,38 @@ function showPersonal(panel:HTMLElement) {
   }
   panel.append(ranking)
 }
+function saveResult(song: Song, results: Result[], duo: boolean) {
+  try {
+    if (duo) {
+      const best = [...records(song), ...results].sort((a,b)=>b.rating-a.rating || b.points-a.points)
+      localStorage.setItem(duoKey(song), JSON.stringify(best.slice(0,10)))
+    } else {
+      localStorage.setItem(soloKey(song), String(Math.max(results[0].rating,read(soloKey(song),0))))
+    }
+    return true
+  } catch { return false }
+}
+
 function finish() {
   const {song:selected, round, track, interruptedAt} = state
   const game = state.phase === 'dance'
   const result = round?.finish(track,clip.duration,game,interruptedAt !== null)
+  if (workout) {
+    workout.completed++
+    let message = selected.title
+    if (result && !result.partial && result.results.length===state.players) {
+      workout.add(result.results)
+      if (!saveResult(selected,result.results,result.duo)) workout.storageFailed = true
+      const points = result.results.map(r=>r.name+' '+r.points.toLocaleString(UI.lang)+UI.pts)
+      return advance('finish',[message,...points].join(' · '))
+    }
+    if (game || result) {
+      const note = !result ? UI.noScore : !result.results.length ? UI.noPlayers : result.partial ? UI.partial : UI.noSecond
+      message += ' · '+note
+      workout.excluded++
+    }
+    return advance('untracked',message)
+  }
   exit(result?.results.length && !result.partial ? 'finish' : 'untracked')
   if (!result && !game) return
   if (!result?.results.length) {
@@ -324,22 +404,65 @@ function finish() {
       UI.noSecond)
     return
   }
-  if (!duo) {
-    const earned = results[0].rating
-    showSoloResult(results[0])
-    try { localStorage.setItem(soloKey(selected), String(Math.max(earned,read(soloKey(selected),0)))) }
-    catch { content.append(UI.scoreStorage) }
-    void showPlaces(content,selected,results,()=>showRecords(selected))
-    return
+  if (!duo) showSoloResult(results[0])
+  else {
+    show(results[0].points === results[1].points ? UI.tie : UI.results, true)
+    list(results)
   }
-  show(results[0].points === results[1].points ? UI.tie : UI.results, true)
-  list(results)
-  try {
-    const best = [...records(selected), ...results].sort((a,b)=>b.rating-a.rating || b.points-a.points)
-    localStorage.setItem(duoKey(selected), JSON.stringify(best.slice(0,10)))
-  } catch { content.append(UI.scoreStorage) }
+  if (!saveResult(selected,results,duo)) content.append(UI.scoreStorage)
   void showPlaces(content,selected,results,()=>showRecords(selected))
 }
+
+function endWorkout(reason: 'exit'|'finish'|'untracked'|'failed' = 'exit') {
+  const done = workout
+  if (!done) return
+  if (reason==='exit' && inPlayer(state)) done.elapsed += clip.currentTime
+  exit(reason)
+  show(UI.workoutResult)
+  const summary = document.createElement('p')
+  summary.textContent = UI.completed+' '+done.completed+' / '+done.queue.length+' · '+UI.workoutTime+' '+clock(done.elapsed)
+  content.append(summary)
+  list([...done.totals.values()].sort((a,b)=>b.points-a.points))
+  const notes = [done.excluded && UI.excluded+' '+done.excluded,
+    done.failed.length && UI.workoutFail+' · '+done.failed.join(', '),done.storageFailed && UI.scoreStorage]
+  content.append(notes.filter(Boolean).join(' · '))
+}
+
+function advance(reason: 'finish'|'untracked'|'failed'|'exit', message: string) {
+  if (!workout || !inPlayer(state)) return
+  if (reason!=='exit') workout.elapsed += reason==='failed' ? clip.currentTime : clip.duration
+  const next = workout.queue[++workout.index]
+  if (!next) return endWorkout(reason)
+  if (reason==='exit') workout.elapsed += clip.currentTime
+  stopTrack(reason)
+  // Invalidate in-flight pose frames without releasing the camera stream.
+  captureId++
+  dispatch({type:'rest',song:next,seconds:restSeconds})
+  el('#track-warning').textContent = ''
+  el('#last-result').textContent = message
+  el('#next-title').textContent = next.title+' · '+workout.progress
+  clip.preload(next)
+  if (!next.freestyle) void prepareTrack(state.session)
+  tick()
+}
+
+function nextSong() {
+  if (state.phase!=='rest') return
+  if (camera.srcObject && (state.trackFailed || !worker)) {
+    watchOnly(state.trackFailed ? UI.trackFailed : UI.noTracking)
+  }
+  dispatch({type:'next',preview:!camera.srcObject})
+  if (camera.srcObject) {
+    guide = new FramingGuide()
+    startCapture()
+  }
+  openPlayer()
+}
+
+el('#skip-song').onclick = () => advance('exit',UI.skippedSong+' · '+state.song.title)
+el('#finish-workout').onclick = el('#end-rest').onclick = () => endWorkout()
+el('#hold-rest').onclick = togglePause
+el('#next-now').onclick = nextSong
 
 function stopCamera() {
   captureId++
@@ -349,23 +472,32 @@ function stopCamera() {
   drawCamera(canvas, [])
   drawCamera(feed, [])
 }
+function stopTrack(reason: 'exit'|'pagehide'|'finish'|'untracked'|'failed') {
+  if (reason === 'failed' || (state.started && state.interruptedAt === null)) event(state.song,reason)
+  clearTimeout(timer)
+  clearInterval(progressTimer)
+  stopEffects()
+  clip.close()
+}
 function resetGame(reason: 'exit'|'pagehide'|'finish'|'untracked'|'failed' = 'exit') {
   if (state.phase === 'catalog') return
   if (!document.fullscreenElement && stage.classList.contains('expanded')) syncFullscreen(false)
-  if (reason === 'failed' || (state.started && state.interruptedAt === null)) event(state.song,reason)
-  clearTimeout(timer)
-  stopEffects()
-  clip.close()
+  stopTrack(reason)
+  workout = undefined
   stopCamera()
   dispatch({type:'close'})
   renderCatalog()
 }
-function exit(reason?: 'finish'|'untracked'|'failed') {
+function exit(reason?: 'exit'|'finish'|'untracked'|'failed') {
   resetGame(reason)
   if (history.state?.fromMenu) history.back()
   else history.replaceState(null,'',location.pathname+location.search)
 }
-document.querySelectorAll<HTMLButtonElement>('.exit').forEach(b => b.onclick = () => exit())
+function leave() {
+  if (workout && (inPlayer(state) || state.phase==='rest')) endWorkout()
+  else exit()
+}
+document.querySelectorAll<HTMLButtonElement>('.exit').forEach(b => b.onclick = leave)
 window.addEventListener('pagehide',()=>resetGame('pagehide'))
 window.addEventListener('pageshow',e=>{ if (e.persisted) openLocation() })
 
@@ -548,6 +680,10 @@ function capture(current: Worker, id: number) {
 }
 
 function problem(message: string) {
+  if (workout) {
+    workout.failed.push(state.song.title)
+    return advance('failed',UI.workoutFail+' · '+state.song.title)
+  }
   exit('failed')
   show(UI.failedStart)
   content.textContent = message
@@ -604,17 +740,25 @@ function pauseCountdown() {
 }
 
 function tick() {
-  if (state.phase !== 'countdown') return
-  if (document.hidden) return pauseCountdown()
-  const digit = document.createElement('span')
-  digit.textContent = String(state.seconds)
-  countdown.replaceChildren(digit)
-  countdownBurst(countdown)
+  let delay = 1000
+  if (state.phase==='rest') {
+    el('#rest-time').textContent = clock(state.seconds)
+    if (document.hidden) return dispatch({type:'pause'})
+    if (state.paused) return
+    // Keep the remaining fraction of a second when the music resumes.
+    delay = restEndsAt - performance.now() - (state.seconds-1)*1000
+  } else if (state.phase === 'countdown') {
+    if (document.hidden) return pauseCountdown()
+    const digit = document.createElement('span')
+    digit.textContent = String(state.seconds)
+    countdown.replaceChildren(digit)
+    countdownBurst(countdown)
+  } else return
   timer = window.setTimeout(()=>{
-    if (state.seconds === 1) return begin()
+    if (state.seconds === 1) return state.phase==='rest' ? nextSong() : begin()
     dispatch({type:'tick'})
     tick()
-  },1000)
+  },delay)
 }
 
 pauseStart.onclick = continueButton.onclick = togglePause
@@ -675,6 +819,10 @@ function watchOnly(message: string) {
   const {round,started,interruptedAt} = state
   stopEffects()
   stopCamera()
+  if (state.phase==='rest') {
+    el('#track-warning').textContent = message+UI.watchOnly
+    return
+  }
   if (started && interruptedAt === null) event(state.song,'interrupted')
   const at = Math.floor(clip.currentTime)
   dispatch({type:'watch',time:at})
@@ -702,6 +850,15 @@ function begin() {
 
 function openPlayer() {
   clearTimeout(timer)
+  if (workout) {
+    const current = workout
+    const updateTime = () => {
+      const elapsed = current.elapsed + clip.currentTime
+      el('#routine-progress').textContent = UI.track+' '+current.progress+' · '+clock(elapsed)
+    }
+    updateTime()
+    progressTimer = window.setInterval(updateTime,500)
+  }
   revealTools()
   stopSample()
   stopEffects()
@@ -742,6 +899,11 @@ function renderMeters(round?: Round) {
 }
 
 function togglePause() {
+  if (state.phase==='rest') {
+    clearTimeout(timer)
+    dispatch({type:state.paused ? 'resume' : 'pause'})
+    return tick()
+  }
   if (state.phase === 'countdown') return pauseCountdown()
   if (state.phase === 'ready') {
     dispatch({type:'resume'})
@@ -764,7 +926,7 @@ document.addEventListener('visibilitychange', () => {
     return
   }
   stopSample()
-  if (state.phase === 'countdown' || (inPlayer(state) && !state.paused)) togglePause()
+  if (state.phase === 'countdown' || ((state.phase==='rest' || inPlayer(state)) && !state.paused)) togglePause()
 })
 window.addEventListener('keydown', e => {
   if (document.querySelector('dialog[open]')) return
@@ -773,7 +935,7 @@ window.addEventListener('keydown', e => {
   }
   if (e.key === 'Escape' && !e.repeat && state.phase !== 'catalog') {
     if (stage.classList.contains('expanded')) void toggleFullscreen()
-    else exit()
+    else leave()
   }
   if (e.code === 'Space' && state.phase !== 'catalog' && !setupActions.contains(e.target as Node)) {
     e.preventDefault()

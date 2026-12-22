@@ -108,7 +108,7 @@ async function review() {
     const box = document.createElement('section')
     box.className = 'submission'
     const title = document.createElement('b')
-    title.textContent = row.song.title
+    title.textContent = (row.song.fitness ? UI.fitness+' · ' : '') + row.song.title
     const info = document.createElement('small')
     info.textContent = row.created+' UTC · '+(row.status==='new'?UI.new:row.status==='accepted'?UI.accepted:UI.rejected)
     box.append(title,info)

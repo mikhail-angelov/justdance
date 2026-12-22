@@ -1,6 +1,7 @@
 import type { Song } from '../types'
 import { suggestTitle, songs, refresh, lastPlay, popularity, addSong, removeSong } from './library'
-import { createIcons, Play, Trash2 } from 'lucide'
+import { createIcons, Play, Trash2, Dumbbell, Shuffle } from 'lucide'
+import { clock, plan, Workout } from './fitness'
 import { songCover, visibleCovers } from './covers'
 import { scoreBadge, restoreBadges } from './hall'
 const sound = document.querySelector<HTMLButtonElement>('#sound')!
@@ -89,19 +90,54 @@ async function playSample(video: HTMLVideoElement) {
 }
 
 const grid = document.querySelector<HTMLElement>('#songs')!
+const fitness = document.querySelector<HTMLButtonElement>('#fitness')!
+const workouts = document.querySelector<HTMLElement>('#workouts')!
+const durations = document.querySelector<HTMLElement>('#durations')!
 const level = document.querySelector<HTMLSelectElement>('#level')!
 const sort = document.querySelector<HTMLSelectElement>('#sort')!
 const editor = document.querySelector<HTMLDialogElement>('#editor')!
 const form = document.querySelector<HTMLFormElement>('#new-song')!
 const note = document.querySelector<HTMLElement>('#library-note')!
 let playSong: (song: Song) => void
+let playWorkout: (workout: Workout) => void
+
+export function showFitness(active: boolean) {
+  if (!workouts.hidden === active) return
+  workouts.hidden = !active
+  fitness.ariaPressed = String(active)
+  fitness.querySelector('span')!.textContent = active ? '← '+UI.dances : UI.fitness
+  document.querySelector('#catalog-title')!.textContent = active ? UI.fitness : UI.choose
+  sort.value = 'all'
+  level.value = ''
+  note.textContent = ''
+  renderCatalog()
+}
+
+function renderDurations() {
+  durations.replaceChildren()
+  for (const minutes of [5,10,15,20,30]) {
+    const workout = new Workout(plan(songs,minutes))
+    const button = document.createElement('button')
+    button.disabled = !workout.queue.length
+    button.innerHTML = `<i data-lucide="shuffle"></i><b>${minutes}</b> ${UI.minutes}<small></small>`
+    if (!button.disabled) {
+      button.querySelector('small')!.textContent = `♪ ${workout.queue.length} · ${clock(workout.duration)}`
+      button.title = workout.queue.map(s=>s.title).join(' → ')
+      button.onclick = () => playWorkout(workout)
+    }
+    durations.append(button)
+  }
+  createIcons({icons:{Shuffle}, root:durations})
+}
 
 export function renderCatalog() {
   stopSample()
   visibleCovers.disconnect()
   previews.clear()
   grid.replaceChildren()
-  const items = songs.filter(s=>(level.value === '' || s.level === Number(level.value))
+  const activeFitness = !workouts.hidden
+  if (activeFitness) renderDurations()
+  const items = songs.filter(s=>!!s.fitness === activeFitness && (level.value === '' || s.level === Number(level.value))
     && (sort.value !== 'mine' || s.personal) && (sort.value !== 'recent' || lastPlay(s)))
   if (sort.value === 'popular') items.sort((a,b)=>(popularity[b.id]||0)-(popularity[a.id]||0))
   if (sort.value === 'recent') items.sort((a,b)=>lastPlay(b)-lastPlay(a))
@@ -123,8 +159,7 @@ export function renderCatalog() {
     card.querySelector('.details span')!.textContent = song.artist
     card.querySelector('.difficulty')!.textContent = [UI.freestyle,UI.easy,UI.medium,UI.hard][song.level]
     if (!song.personal) card.append(scoreBadge(song.id))
-    const seconds = Math.round(song.duration)
-    card.querySelector('.duration')!.textContent = seconds ? Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0') : ''
+    card.querySelector('.duration')!.textContent = song.duration ? clock(song.duration) : ''
     if (!song.personal || song.youtube) card.prepend(songCover(song,grid.childElementCount))
     const url = song.r2?.preview || song.preview
     if (url) {
@@ -175,23 +210,50 @@ export function renderCatalog() {
     wrap.prepend(card)
     grid.append(wrap)
   }
-  if (!items.length) grid.insertAdjacentHTML('beforeend',`<p class="empty">${UI.empty}</p>`)
+  if (!items.length) grid.insertAdjacentHTML('beforeend',`<p class="empty">${activeFitness && !level.value && sort.value==='all' ? UI.noPrograms : UI.empty}</p>`)
   createIcons({icons:{Play,Trash2}, root:grid})
 }
 
 const titleInput = form.querySelector<HTMLInputElement>('[name=title]')!
 const linkInput = form.querySelector<HTMLInputElement>('[name=url]')!
+const videoInput = form.querySelector<HTMLInputElement>('[name=video]')!
+const category = form.querySelector<HTMLSelectElement>('[name=category]')!
+const motionInput = form.querySelector<HTMLInputElement>('[name=file]')!
 let suggested = ''
 let lookup: AbortController | undefined
 let debounce = 0
 
 function openEditor() {
   stopSample()
+  category.value = workouts.hidden ? 'dance' : 'fitness'
   editor.showModal()
   form.querySelector('.import-fields')!.scrollTop = 0
-  linkInput.focus()
+  if (videoInput.files?.length) titleInput.focus()
+  else linkInput.focus()
 }
 
+function videoChanged() {
+  cancelLookup()
+  const file = videoInput.files?.[0]
+  form.querySelectorAll<HTMLElement>('.online-only').forEach(item=>item.hidden=!!file)
+  form.querySelector<HTMLElement>('#device-note')!.hidden = !file
+  if (titleInput.value === suggested || !titleInput.value.trim()) {
+    titleInput.value = suggested = file?.name.replace(/\.mp4$/i,'').slice(0,70) || ''
+  }
+}
+videoInput.onchange = videoChanged
+motionInput.onchange = async () => {
+  const file = motionInput.files?.[0]
+  if (!file || file.size>7_900_000) return
+  try {
+    const meta = JSON.parse(await file.text()).song
+    if (!meta || file!==motionInput.files?.[0]) return
+    if (meta.fitness===true) category.value = 'fitness'
+    if (typeof meta.title==='string' && (!titleInput.value || titleInput.value===suggested)) {
+      titleInput.value = suggested = meta.title.trim().slice(0,70)
+    }
+  } catch { /* The submit handler reports invalid files. */ }
+}
 document.querySelector<HTMLButtonElement>('#import')!.onclick = openEditor
 function cancelLookup() {
   clearTimeout(debounce)
@@ -212,8 +274,11 @@ linkInput.oninput = () => {
   },400)
 }
 
-export function catalog(launch: (song: Song) => void) {
+export function catalog(launch: (song: Song) => void, start: (workout: Workout) => void) {
   playSong = launch
+  playWorkout = start
+  createIcons({icons:{Dumbbell},root:fitness})
+  fitness.onclick = () => showFitness(fitness.ariaPressed!=='true')
   sort.onchange = level.onchange = () => { note.textContent=''; renderCatalog() }
   form.onsubmit = async e => {
     e.preventDefault()
@@ -225,12 +290,14 @@ export function catalog(launch: (song: Song) => void) {
     output.textContent = ''
     try {
       const {song,warning} = await addSong(form)
-      note.textContent = song.pending ? UI.savedLocal : UI.submitted
+      showFitness(!!song.fitness)
+      note.textContent = song.device ? UI.deviceSaved : song.pending ? UI.savedLocal : UI.submitted
       if (warning) note.textContent += UI.skipped+warning
       sort.value = 'all'
       level.value = ''
       form.reset()
       suggested = ''
+      videoChanged()
       form.querySelectorAll('details').forEach(section=>section.open=false)
       editor.close()
       renderCatalog()
