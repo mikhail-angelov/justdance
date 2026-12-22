@@ -26,6 +26,7 @@ function presign(target:URL, accessKey:string, secret:string, now:number) {
 
 export class R2 {
   readonly origin: string
+  private readonly restKey?: string
   private readonly now: ()=>number
   private readonly sign?: (key:string,now:number)=>string
   private readonly links = new Map<string,{url:string,refreshAt:number}>()
@@ -33,11 +34,23 @@ export class R2 {
   constructor(env:NodeJS.ProcessEnv, now=Date.now) {
     this.now = now
     this.origin = env.R2_PUBLIC_URL?.replace(/\/+$/,'') || ''
+    const key = env.FITNESS_REST_KEY?.trim()
+    if (key) {
+      const parts = key.split('/')
+      if (parts.some(part=>!part || part==='.' || part==='..')) throw Error('Invalid FITNESS_REST_KEY')
+      this.restKey = parts.map(encodeURIComponent).join('/')
+    }
     const {R2_ACCOUNT_ID:account,R2_BUCKET:bucket,R2_ACCESS_KEY_ID:id,R2_SECRET_ACCESS_KEY:secret} = env
     if (account && bucket && id && secret) {
       const prefix = `https://${account}.r2.cloudflarestorage.com/${bucket}/`
       this.sign = (key,time)=>presign(new URL(prefix+key),id,secret,time)
     }
+  }
+
+  restVideo(publicOnly: boolean) {
+    if (!this.restKey) return
+    const signed = publicOnly ? undefined : this.signGet(this.restKey)
+    return signed ?? (this.origin ? this.origin+'/'+this.restKey : undefined)
   }
 
   signVideo(video:string) {

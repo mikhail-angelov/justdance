@@ -5,7 +5,7 @@ import './style.css'
 import { createElement, createIcons, Music2, Plus, LockKeyhole, ScanLine, PersonStanding, Video, Trophy, CircleHelp, MessageCircle, Maximize, Minimize, Volume2, VolumeX, UserRound, UsersRound, Play, CirclePlay, Pause, X } from 'lucide'
 import { playback } from './playback'
 import { catalog, renderCatalog, playSetupSample, stopSample, showFitness } from './catalog'
-import { clock, restSeconds, restVideoPath, Workout } from './fitness'
+import { clock, restSeconds, Workout } from './fitness'
 import { showHall, showPlaces } from './hall'
 import { assetOrigin, songs, loadTrack, event, read, post } from './library'
 import { unlockSound, celebrate, countdownBurst, resultStars, stopEffects } from './effects'
@@ -40,9 +40,13 @@ let referenceFrame = 0
 const status = el('#status'), meters = el('#meters'), countdown = el('#countdown')
 const pause = el('#break')
 const restVideo = el<HTMLVideoElement>('#rest-video')
-const restOrigin = document.documentElement.dataset.assets
-if (restOrigin) restVideo.src = restOrigin + restVideoPath
-else restVideo.hidden = true
+const restSource = restVideo.dataset.src
+restVideo.hidden = !restSource
+restVideo.onerror = () => {
+  if (!restSource || restVideo.getAttribute('src')!==restSource) return
+  restVideo.src = restSource+'?public=1'
+  if (state.phase==='rest' && !state.paused) void playRest()
+}
 const retryModel = el<HTMLButtonElement>('#retry-model')
 const reconnect = el<HTMLButtonElement>('#reconnect')
 let worker: Worker | undefined
@@ -62,12 +66,24 @@ let state: State = {
   debug:false, camera:read('move.debug-camera',true), reference:read('move.debug-reference',true),
 }
 
+async function playRest() {
+  if (!restSource || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  restVideo.muted = false
+  try { await restVideo.play() }
+  catch (error) {
+    if (!(error instanceof DOMException) || error.name!=='NotAllowedError' || state.phase!=='rest' || state.paused) return
+    restVideo.muted = true
+    await restVideo.play().catch(()=>{})
+  }
+}
+
 function dispatch(action: Action) {
   const previous = state
   state = reduce(state,action)
   if (state === previous) return
   if (state.phase==='rest' && previous.phase!=='rest') {
-    restVideo.currentTime = 0
+    if (restSource && restVideo.error) restVideo.src = restSource
+    if (restSource) restVideo.currentTime = 0
     restEndsAt = performance.now() + restSeconds*1000
   }
   if (state.phase==='rest' && previous.phase==='rest' && state.paused!==previous.paused) {
@@ -75,14 +91,8 @@ function dispatch(action: Action) {
     else restEndsAt += performance.now() - restPausedAt
   }
   if (state.phase!==previous.phase || state.paused!==previous.paused) {
-    if (state.phase==='rest' && !state.paused && restVideo.src && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      restVideo.muted = false
-      void restVideo.play().catch(error=>{
-        if (error.name!=='NotAllowedError' || state.phase!=='rest' || state.paused) return
-        restVideo.muted = true
-        void restVideo.play().catch(()=>{})
-      })
-    } else if (previous.phase==='rest') restVideo.pause()
+    if (state.phase==='rest' && !state.paused) void playRest()
+    else if (previous.phase==='rest') restVideo.pause()
   }
   if (state.round !== previous.round) renderMeters(state.round)
   if (action.type === 'framing') return renderFraming()
@@ -130,7 +140,6 @@ function selectSong(song: Song) {
 
 function startWorkout(next: Workout) {
   if (!next.queue.length) return
-  if (next.queue.length>1) restVideo.preload = 'auto'
   history.pushState({fromMenu:true, count:state.players, queue:next.queue.map(s=>s.id)},'','#fitness')
   workout = next
   startSong(next.queue[0])
@@ -804,6 +813,10 @@ async function prepareCamera(id: number, resume = false) {
 
 function startSong(song: Song, preview = false) {
   dialog.close()
+  if (workout && workout.queue.length>1 && restSource) {
+    restVideo.preload = 'auto'
+    if (!restVideo.src || restVideo.error) restVideo.src = restSource
+  }
   dispatch({type:'open',song,preview})
   el('#track-warning').textContent = ''
   if (!song.freestyle) void prepareTrack(state.session)

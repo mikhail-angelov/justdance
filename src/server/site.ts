@@ -13,6 +13,7 @@ export function siteTemplate(env: NodeJS.ProcessEnv, domain = env.SITE_DOMAIN) {
   }
   return (source: string) => source.replaceAll('__SITE_ORIGIN__',origin)
     .replaceAll('__ASSET_ORIGIN__',assets)
+    .replaceAll('__REST_VIDEO__',env.FITNESS_REST_KEY?.trim() ? '/api/fitness/rest' : '')
     .replaceAll('__SPONSOR_URL__',()=>sponsor?.href.replaceAll('&','&amp;') || '')
 }
 

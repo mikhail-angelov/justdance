@@ -2,7 +2,6 @@ import type { Song } from '../types'
 import type { Result } from './round'
 
 export const restSeconds = 15
-export const restVideoPath = '/fitness/rest-e0e297929e8309d984003a29040c5d17.mp4'
 
 export function clock(seconds: number) {
   const value = Math.max(0, Math.round(seconds))

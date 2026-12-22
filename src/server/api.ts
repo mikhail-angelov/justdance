@@ -75,6 +75,11 @@ export function createApi({db,catalog,r2,paths,password,production,behindProxy}:
     db.check()
     res.sendStatus(204)
   })
+  api.get('/fitness/rest',(req,res)=>{
+    const link = r2.restVideo(req.query.public==='1')
+    if (!link) return res.sendStatus(404)
+    res.status(307).location(link).end()
+  })
   api.get('/r2/:hash',(req,res)=>{
     const hash = req.params.hash
     if (!/^[a-f0-9]{32}$/.test(hash)) return res.sendStatus(404)

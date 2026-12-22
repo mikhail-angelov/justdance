@@ -9,9 +9,11 @@ import { createApp } from './src/server/app.ts'
 import { siteTemplate } from './src/server/site.ts'
 import { messages } from './src/messages.ts'
 
+const siteEnv = ['SITE_DOMAIN','EN_DOMAIN','SPONSOR_URL','R2_PUBLIC_URL','FITNESS_REST_KEY']
+
 function mount(server: ViteDevServer | PreviewServer) {
   const dev = 'transformRequest' in server
-  const env = {...process.env,...loadEnv(server.config.mode,process.cwd(),['SITE_DOMAIN','EN_DOMAIN','SPONSOR_URL','R2_PUBLIC_URL'])}
+  const env = {...process.env,...loadEnv(server.config.mode,process.cwd(),siteEnv)}
   const {app,close} = createApp(env,dev ? 'public' : 'dist',dev)
   server.httpServer?.once('close',close)
   // R2 only allows the deployed sites as browser origins. Serve published
@@ -92,7 +94,7 @@ export default defineConfig(({mode}) => {
         name: 'local-site-settings',
         apply: 'serve',
         transformIndexHtml(html) {
-          const env = loadEnv(mode,process.cwd(),['SITE_DOMAIN','EN_DOMAIN','SPONSOR_URL','R2_PUBLIC_URL'])
+          const env = loadEnv(mode,process.cwd(),siteEnv)
           return siteTemplate(env,english ? env.EN_DOMAIN : env.SITE_DOMAIN)(html)
         },
       },
