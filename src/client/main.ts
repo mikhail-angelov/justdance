@@ -4,10 +4,11 @@ import '@fontsource-variable/golos-text'
 import './style.css'
 import { createElement, createIcons, Music2, Plus, LockKeyhole, ScanLine, PersonStanding, Video, Trophy, CircleHelp, MessageCircle, Maximize, Minimize, Volume2, VolumeX, UserRound, UsersRound, Play, CirclePlay, Pause, X } from 'lucide'
 import { playback } from './playback'
-import { catalog, renderCatalog, playSetupSample, stopSample, showFitness } from './catalog'
+import { catalog, renderCatalog, playSetupSample, stopSample, showFitness, trackHash } from './catalog'
 import { clock, restSeconds, Workout } from './fitness'
 import { showHall, showPlaces } from './hall'
-import { assetOrigin, songs, loadTrack, event, read, post } from './library'
+import { assetOrigin, songs, loadTrack, read, post } from './library'
+import { event, openReferral } from './metrics'
 import { unlockSound, celebrate, countdownBurst, resultStars, stopEffects } from './effects'
 import './admin'
 import { drawCamera, drawSkeletons } from './poses'
@@ -33,6 +34,7 @@ const debugOptions = el('#debug-options')
 const showCamera = el<HTMLButtonElement>('#debug-camera')
 const showReference = el<HTMLButtonElement>('#debug-reference')
 const setupActions = el('#setup-actions')
+const join = el('#join')
 const pauseStart = el<HTMLButtonElement>('#pause-start')
 const continueButton = el<HTMLButtonElement>('#continue')
 const reference = el<HTMLCanvasElement>('#reference')
@@ -117,6 +119,7 @@ function renderState() {
   el('#pause').hidden = phase !== 'dance' && interruptedAt === null
   el('#bar').hidden = meters.hidden = phase !== 'dance'
   reconnect.hidden = phase !== 'preview' || interruptedAt === null || state.trackFailed || !worker
+  join.hidden = phase !== 'preview' || !!history.state?.fromMenu || interruptedAt !== null || state.trackFailed
   if (hasCamera(state)) renderFraming()
   clip.syncControls()
   syncDebug()
@@ -132,9 +135,18 @@ renderState()
 el('#solo').onclick = () => mode(1)
 el('#duo').onclick = () => mode(2)
 el('#preview').onclick = () => mode(0)
+function joinTrack(players: 1 | 2) {
+  const song = state.song
+  resetGame()
+  mode(players)
+  startSong(song)
+}
+el('#join-solo').onclick = () => joinTrack(1)
+el('#join-duo').onclick = () => joinTrack(2)
+
 function selectSong(song: Song) {
   showFitness(!!song.fitness)
-  history.pushState({fromMenu:true, count:state.players},'','#track/'+encodeURIComponent(song.id))
+  history.pushState({fromMenu:true, count:state.players},'',trackHash(song))
   startSong(song)
 }
 
@@ -147,6 +159,8 @@ function startWorkout(next: Workout) {
 
 function openLocation() {
   if (state.phase !== 'catalog') resetGame()
+  const song = songs.find(s=>trackHash(s)===location.hash)
+  openReferral(song)
   if (location.hash==='#fitness') {
     showFitness(true)
     if (history.state?.queue) {
@@ -154,17 +168,15 @@ function openLocation() {
       if (queue.length) {
         mode(history.state.count)
         workout = new Workout(queue)
-        startSong(queue[0])
+        return startSong(queue[0])
       }
     }
-    return
   }
-  if (!location.hash.startsWith('#track/')) return
-  const song = songs.find(s=>'#track/'+encodeURIComponent(s.id)===location.hash)
+  if (!location.hash.startsWith('#track/')) return renderCatalog()
   if (!song) {
     history.replaceState(null,'',location.pathname+location.search)
     el('#library-note').textContent = UI.unknownTrack
-    return
+    return renderCatalog()
   }
   // Shared links open in preview without asking the visitor for camera access.
   if (history.state?.fromMenu) mode(history.state.count)
@@ -495,12 +507,12 @@ function resetGame(reason: 'exit'|'pagehide'|'finish'|'untracked'|'failed' = 'ex
   workout = undefined
   stopCamera()
   dispatch({type:'close'})
-  renderCatalog()
 }
 function exit(reason?: 'exit'|'finish'|'untracked'|'failed') {
   resetGame(reason)
-  if (history.state?.fromMenu) history.back()
-  else history.replaceState(null,'',location.pathname+location.search)
+  if (history.state?.fromMenu) return history.back()
+  history.replaceState(null,'',location.pathname+location.search)
+  renderCatalog()
 }
 function leave() {
   if (workout && (inPlayer(state) || state.phase==='rest')) endWorkout()
@@ -668,7 +680,6 @@ function preloadModel() {
   }
 }
 retryModel.onclick = preloadModel
-preloadModel()
 
 // Only transfer a frame when the worker is idle, so slow devices skip frames instead of accumulating lag.
 function capture(current: Worker, id: number) {
@@ -950,7 +961,7 @@ window.addEventListener('keydown', e => {
     if (stage.classList.contains('expanded')) void toggleFullscreen()
     else leave()
   }
-  if (e.code === 'Space' && state.phase !== 'catalog' && !setupActions.contains(e.target as Node)) {
+  if (e.code === 'Space' && state.phase !== 'catalog' && !setupActions.contains(e.target as Node) && !join.contains(e.target as Node)) {
     e.preventDefault()
     if (!e.repeat) togglePause()
   }

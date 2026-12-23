@@ -3,6 +3,10 @@ services:
     image: ${APP_IMAGE:?Set APP_IMAGE in .env}
     pull_policy: always
     restart: unless-stopped
+    logging:
+      driver: journald
+      options:
+        tag: "move"
     networks:
       - proxy-net
     expose:
@@ -15,6 +19,9 @@ services:
       redoproxy.enabled: "true"
       redoproxy.domain: "${SITE_DOMAIN:?Set SITE_DOMAIN in .env}${EN_DOMAIN:+,${EN_DOMAIN:-}}"
       redoproxy.port: "3000"
+      redoproxy.max_body_size: "8388608"
+      redoproxy.rate_per_second: "20"
+      redoproxy.rate_burst: "120"
     env_file: .env
     volumes:
       - store:/data

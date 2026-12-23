@@ -212,6 +212,9 @@ dialog p,.privacy { font-size: .86em }
 #media { grid-area: media; min-height: 0; min-width: 0 }
 #online, #online iframe { display: block; width: 100%; height: 100%; border: 0 }
 #timeline { grid-area: timeline; text-align: center; font-size: .82em }
+#join { display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:.6em; padding:.7em; pointer-events:auto }
+#join button { color:var(--ink); background:var(--lime); border-radius:2em; padding:.7em .9em; min-height:40px }
+#stage.expanded.idle #join:not(:focus-within,:hover) { display:none }
 #notice:not(:empty),#track-warning:not(:empty) { display: block; padding: .5em }
 #source-report { padding:.5em 1em; background:#282426; line-height:1.45 }
 #source-report summary { color:#ffda8c }
@@ -557,8 +560,13 @@ dialog .stars { margin-block: .45em .7em }
   color:var(--lime); border-radius:1em; font-size:clamp(11px,3.8cqw,18px); font-weight:800;
 }
 .empty { align-self:center; font-weight:700 }
-.remove { position:absolute; top:.55em; right:.55em; color:white; background:#141112ed; width:2.1em; height:2.1em; border-radius:50% }
-.tile:has(.remove) .clip-info { right:3.7em }
+.remove,.share { position:absolute; top:.55em; right:.55em; color:white; background:#141112ed; width:2.25em; height:2.25em; border-radius:50% }
+.share:is(:hover,:focus-visible) { color:var(--ink); background:var(--lime) }
+.tile .clip-info { right:3.7em }
+#link-copied:not(:empty) {
+  position:fixed; z-index:5; bottom:1.5em; left:50%; transform:translateX(-50%); pointer-events:none;
+  white-space:nowrap; padding:.8em 1.4em; border-radius:2em; font-weight:750; color:var(--lime); background:var(--ink)
+}
 #admin { align-self:flex-end; padding:1.1em 4.5vw; opacity:.65 }
 form { display:grid; gap:.8em; margin-top:1.1em }
 #editor[open] {
@@ -578,7 +586,7 @@ form { display:grid; gap:.8em; margin-top:1.1em }
 .listen { display:none }
 @media (any-pointer:coarse) {
   .listen {
-    display:inline-flex; position:absolute; top:.6em; left:50%; transform:translateX(-50%);
+    display:inline-flex; position:absolute; top:40%; left:50%; transform:translateX(-50%);
     padding:.55em .8em; gap:.25em; color:white; background:var(--ink); border-radius:2em
   }
   .listen:hover:enabled,.listen:active:enabled { transform:translateX(-50%) }

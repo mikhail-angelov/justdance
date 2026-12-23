@@ -26,9 +26,9 @@
     <header>
       <div class="logo"><svg viewBox="0 0 54 54"><path d="M1 22h7v13H1zm10-9h7v30h-7zM21 2h7v50h-7zm10 13h7v25h-7zm10 6h7v13h-7z"/></svg>MOVE!</div>
       <a class="sponsor" href="__SPONSOR_URL__" target="_blank" rel="noopener noreferrer"
-        aria-label="{{sponsorLink}}" title="{{onYouTube}}">
+        aria-label="{{sponsor}} Code Bricks ↗ — {{sponsorLink}}" title="{{onYouTube}}">
         <img src="/codebricks.svg" alt="" width="40" height="40">
-        <span>{{sponsor}}<strong>Code Bricks ↗</strong></span>
+        <span>{{sponsor}} <strong>Code Bricks ↗</strong></span>
       </a>
       <button id="sound" role="switch" aria-checked="true" aria-label="{{sound}}" title="{{hover}}">
         <i data-lucide="volume-2"></i><i data-lucide="volume-x"></i><span>{{sound}}</span>
@@ -77,6 +77,7 @@
         <h2>{{programs}}</h2>
       </section>
       <div id="songs"></div>
+      <div id="link-copied" role="status"></div>
     </section>
     <button id="admin" title="{{admin}}" aria-label="{{admin}}"><i data-lucide="lock-keyhole"></i></button>
   </main>
@@ -107,6 +108,11 @@
         </div>
       </div>
       <div id="timeline">
+        <div id="join" role="group" aria-label="{{withCamera}}" hidden>
+          <strong>{{withCamera}}</strong>
+          <button id="join-solo"><i data-lucide="user-round"></i>{{single}}</button>
+          <button id="join-duo"><i data-lucide="users-round"></i>{{double}}</button>
+        </div>
         <div id="routine" hidden>
           <strong id="routine-progress"></strong>
           <button id="skip-song">{{skipSong}}</button>

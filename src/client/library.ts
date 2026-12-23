@@ -91,20 +91,17 @@ const apiErrors: Record<string,string> = {
 }
 
 export async function post(url: string, body: unknown) {
-  const r = await fetch('/api/'+url,{method:'POST',keepalive:url==='events',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
+  const r = await fetch('/api/'+url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
   if (!r.ok) {
     const data = await r.json().catch(()=>({}))
     throw Error(apiErrors[data.error] || UI.offline)
   }
   return r
 }
-export function event(song: Song, action: 'start'|'preview'|'finish'|'interrupted'|'untracked'|'failed'|'exit'|'pagehide') {
-  if (action === 'start' || action === 'preview') {
-    recent[song.id] = Date.now()
-    try { localStorage.setItem('move.recent',JSON.stringify(recent)) } catch {}
-  }
+export function rememberPlay(song: Song, action: 'start'|'preview') {
+  recent[song.id] = Date.now()
+  try { localStorage.setItem('move.recent',JSON.stringify(recent)) } catch {}
   if (action === 'start') popularity[song.id] = (popularity[song.id] || 0)+1
-  if (!song.device) void post('events',{id:song.id,action}).catch(()=>{})
 }
 
 async function submit(song: Song) {

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {mkdtempSync, rmSync, writeFileSync, mkdirSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
+import {request} from 'node:http'
 import {once} from 'node:events'
 import {createApp} from '../src/server/app.ts'
 
@@ -24,10 +25,10 @@ async function start(t, settings={}) {
   await once(server,'listening')
   const base = 'http://127.0.0.1:'+server.address().port
   const get = (path,headers={})=>fetch(base+path,{headers,redirect:'manual'})
-  const post = (path,body={},cookie='')=>fetch(base+'/api/'+path,{
-    method:'POST',headers:{'Content-Type':'application/json',cookie},body:JSON.stringify(body)
+  const post = (path,body={},cookie='',headers={})=>fetch(base+'/api/'+path,{
+    method:'POST',headers:{'Content-Type':'application/json',origin:base,cookie,...headers},body:JSON.stringify(body)
   })
-  return {root,assets,get,post}
+  return {root,assets,get,post,base,server}
 }
 
 test('health checks SQLite, catalog returns songs and revalidates responses',async t=>{
@@ -56,11 +57,110 @@ test('admin access needs a current session and logout invalidates it',async t=>{
   assert.equal((await get('/api/admin/review',{cookie})).status,401)
 })
 
+test('playing does not renew admin access and activity cannot extend it past 12 hours',async t=>{
+  const {get,post}=await start(t)
+  const minute=60000
+  t.mock.timers.enable({apis:['Date'],now:Date.now()})
+  const cookie=await login(post)
+  const review=async cookie=>(await get('/api/admin/review',{cookie})).status
+  t.mock.timers.tick(20*minute)
+  await get('/api/catalog',{cookie})
+  t.mock.timers.tick(10*minute)
+  assert.equal(await review(cookie),401)
+  const active=await login(post)
+  for(let i=1;i<36;i++) {
+    t.mock.timers.tick(20*minute)
+    assert.equal(await review(active),200)
+  }
+  t.mock.timers.tick(20*minute)
+  assert.equal(await review(active),401)
+})
+
+test('only production limits login attempts, before parsing JSON, per forwarded IP', async t=>{
+  const local=await start(t)
+  for (let i=0;i<10;i++) assert.equal((await local.post('admin/login')).status,401)
+  const {base}=await start(t,{NODE_ENV:'production',SITE_DOMAIN:'ru.example',EN_DOMAIN:'en.example'})
+  const attempt=async (ip,host='ru.example',origin='https://'+host)=>{
+    const req=request(base+'/api/admin/login',{method:'POST',headers:{host,origin,
+      'x-forwarded-proto':'https','x-forwarded-for':ip,'content-type':'application/json'}})
+    req.end('{')
+    const [res]=await once(req,'response')
+    res.resume()
+    return res
+  }
+  assert.equal((await attempt('192.0.2.1','other.example')).statusCode,403)
+  assert.equal((await attempt('192.0.2.1','ru.example','https://en.example')).statusCode,403)
+  for (let i=0;i<8;i++) assert.equal((await attempt('192.0.2.1')).statusCode,400)
+  const blocked=await attempt('192.0.2.1')
+  assert.equal(blocked.statusCode,429)
+  assert.ok(Number(blocked.headers['retry-after'])>0)
+  assert.equal((await attempt('192.0.2.2','en.example')).statusCode,400)
+})
+
+test('API logs correlate requests with a rotating tag without exposing cookies or queries',async t=>{
+  const {get}=await start(t,{NODE_ENV:'production',SITE_DOMAIN:'ru.example'})
+  const rows=[]
+  t.mock.method(console,'info',line=>rows.push(JSON.parse(line)))
+  t.mock.timers.enable({apis:['Date'],now:Date.now()})
+  const requestId='722c4996-6798-4647-b928-f412771a3fb4'
+  const first=await get('/api/catalog?key=private-value',{'x-request-id':requestId})
+  const cookie=first.headers.get('set-cookie').split(';')[0]
+  await get('/api/catalog',{cookie})
+  t.mock.timers.tick(7*86400000)
+  await get('/api/catalog',{cookie})
+  assert.equal(rows[0].request_id,requestId)
+  assert.match(rows[0].session_tag,/^[a-f0-9]{16}$/)
+  assert.equal(rows[1].session_tag,rows[0].session_tag)
+  assert.notEqual(rows[2].session_tag,rows[0].session_tag)
+  assert.ok(!JSON.stringify(rows).includes(cookie.split('=')[1]))
+  assert.ok(!JSON.stringify(rows).includes('private-value'))
+})
+
+test('request limits reject invalid uploads and release slots on disconnect',async t=>{
+  const {post,base,server}=await start(t)
+  assert.equal((await post('events',{},'',{'content-encoding':'gzip'})).status,415)
+  assert.equal((await post('events',{},'',{'content-type':'text/plain'})).status,415)
+  assert.equal((await post('events',{id:'x'.repeat(1024)})).status,413)
+  assert.equal((await post('admin/status',{id:'x'.repeat(4096)})).status,401)
+  const read=request(base+'/api/health',{method:'GET',headers:{'content-length':1}})
+  read.end('x')
+  const [response]=await once(read,'response')
+  response.resume()
+  assert.equal(response.statusCode,400)
+
+  async function upload() {
+    const incoming=once(server,'request')
+    const req=request(base+'/api/submissions',{method:'POST',headers:{origin:base,'content-type':'application/json'}})
+    req.on('error',()=>{})
+    req.write('{')
+    const [,res]=await incoming
+    return async ()=>{
+      const closed=once(res,'close')
+      req.destroy()
+      await closed
+    }
+  }
+  const cancel=await upload()
+  const finish=await upload()
+  try {
+    const busy=await post('submissions')
+    assert.equal(busy.status,503)
+    assert.ok(Number(busy.headers.get('retry-after'))>0)
+  } finally { await cancel() }
+  try {
+    assert.equal((await post('submissions')).status,400)
+  } finally { await finish() }
+})
+
 test('playback telemetry and events validate input and count unique visitors',async t=>{
   const {post,get}=await start(t)
   const id='good-feeling'
   const event={id,kind:'playing',offset:0,status:206,retries:1,position:30,buffer:4,ready:4,code:0,waitMs:42}
   assert.equal((await post('media',event)).status,204)
+  assert.equal((await post('media',{...event,id:'unknown-song'})).status,400)
+  assert.equal((await post('events',{id:'unknown-song',action:'start'})).status,400)
+  const personal='my-ef85ade8-33aa-4ba1-a621-70096a19caca'
+  assert.equal((await post('events',{id:personal,action:'preview'})).status,204)
   assert.equal((await post('media',{...event,offset:-1})).status,400)
   assert.equal((await post('events',{id,action:'other'})).status,400)
   const guest = (await get('/api/catalog')).headers.get('set-cookie').split(';')[0]
@@ -69,7 +169,8 @@ test('playback telemetry and events validate input and count unique visitors',as
   }
   const cookie=await login(post)
   const {stats}=await (await get('/api/admin/review',{cookie})).json()
-  assert.deepEqual(stats,[{song:id,starts:2,finishes:1,previews:1,visitors:1}])
+  assert.deepEqual(stats,[{song:id,starts:2,finishes:1,previews:1,visitors:1},
+    {song:'@personal',starts:0,finishes:0,previews:1,visitors:1}])
 })
 
 test('submission retries are idempotent and rejecting removes the motion data',async t=>{

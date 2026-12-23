@@ -182,7 +182,7 @@ async function review() {
   }
   for (const stat of stats) {
     const line = document.createElement('p')
-    const name = songs.find(s=>s.id===stat.song)?.title || rows.find(r=>r.song.id===stat.song)?.song.title || stat.song
+    const name = stat.song==='@personal' ? UI.mine : songs.find(s=>s.id===stat.song)?.title || rows.find(r=>r.song.id===stat.song)?.song.title || stat.song
     line.textContent = name+' · '+[stat.starts,stat.finishes,stat.previews,stat.visitors].join(' / ')
     content.querySelector('#stats')!.append(line)
   }

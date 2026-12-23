@@ -1,9 +1,10 @@
 import type { Song } from '../types'
 import { suggestTitle, songs, refresh, lastPlay, popularity, addSong, removeSong } from './library'
-import { createIcons, Play, Trash2, Dumbbell, Shuffle } from 'lucide'
+import { createIcons, Play, Trash2, Dumbbell, Shuffle, Share2 } from 'lucide'
 import { clock, plan, Workout } from './fitness'
 import { songCover, visibleCovers } from './covers'
 import { scoreBadge, restoreBadges } from './hall'
+import { event, shareLink } from './metrics'
 const sound = document.querySelector<HTMLButtonElement>('#sound')!
 const previews = new Map<string, HTMLVideoElement>()
 let active: HTMLVideoElement | undefined
@@ -101,6 +102,34 @@ const note = document.querySelector<HTMLElement>('#library-note')!
 let playSong: (song: Song) => void
 let playWorkout: (workout: Workout) => void
 
+export function trackHash(song: Song) {
+  return '#track/'+encodeURIComponent(song.id)
+}
+
+let copiedTimer = 0
+async function shareSong(song: Song) {
+  stopSample()
+  const url = shareLink(trackHash(song))
+  event(song,'share_click')
+  if (navigator.share) {
+    try {
+      await navigator.share({title:song.title+' · MOVE!', url})
+      return
+    } catch (error) {
+      if (error instanceof DOMException && error.name==='AbortError') return
+    }
+  }
+  try {
+    await navigator.clipboard.writeText(url)
+    const copied = document.querySelector<HTMLElement>('#link-copied')!
+    copied.textContent = UI.linkCopied
+    clearTimeout(copiedTimer)
+    copiedTimer = window.setTimeout(()=>{ copied.textContent = '' },2500)
+  } catch {
+    window.prompt(UI.copyLink,url)
+  }
+}
+
 export function showFitness(active: boolean) {
   if (!workouts.hidden === active) return
   workouts.hidden = !active
@@ -110,7 +139,6 @@ export function showFitness(active: boolean) {
   sort.value = 'all'
   level.value = ''
   note.textContent = ''
-  renderCatalog()
 }
 
 function renderDurations() {
@@ -177,7 +205,7 @@ export function renderCatalog() {
       const listen = document.createElement('button')
       listen.className = 'listen'
       listen.textContent = UI.listen
-      listen.setAttribute('aria-label',UI.preview+song.title)
+      listen.ariaLabel = UI.listen+' · '+song.title
       listen.setAttribute('aria-pressed','false')
       listen.onclick = () => {
         if (active===video) return stopSample()
@@ -205,13 +233,21 @@ export function renderCatalog() {
         renderCatalog()
       }
       wrap.append(remove)
+    } else {
+      const share = document.createElement('button')
+      share.className = 'share'
+      share.title = UI.shareTrack
+      share.ariaLabel = UI.shareTrack+' · '+song.title
+      share.innerHTML = '<i data-lucide="share-2"></i>'
+      share.onclick = () => shareSong(song)
+      wrap.append(share)
     }
     card.onclick = () => playSong(song)
     wrap.prepend(card)
     grid.append(wrap)
   }
   if (!items.length) grid.insertAdjacentHTML('beforeend',`<p class="empty">${activeFitness && !level.value && sort.value==='all' ? UI.noPrograms : UI.empty}</p>`)
-  createIcons({icons:{Play,Trash2}, root:grid})
+  createIcons({icons:{Play,Trash2,Share2}, root:grid})
 }
 
 const titleInput = form.querySelector<HTMLInputElement>('[name=title]')!
@@ -278,7 +314,10 @@ export function catalog(launch: (song: Song) => void, start: (workout: Workout) 
   playSong = launch
   playWorkout = start
   createIcons({icons:{Dumbbell},root:fitness})
-  fitness.onclick = () => showFitness(fitness.ariaPressed!=='true')
+  fitness.onclick = () => {
+    showFitness(fitness.ariaPressed!=='true')
+    renderCatalog()
+  }
   sort.onchange = level.onchange = () => { note.textContent=''; renderCatalog() }
   form.onsubmit = async e => {
     e.preventDefault()
@@ -313,9 +352,8 @@ export function catalog(launch: (song: Song) => void, start: (workout: Workout) 
   document.addEventListener('keydown',restorePreviewSound)
   async function reload() {
     note.textContent = await refresh()
-    renderCatalog()
     restoreBadges()
   }
-  window.addEventListener('catalogchange',reload)
+  window.addEventListener('catalogchange',()=>reload().then(renderCatalog))
   return reload()
 }

@@ -146,7 +146,8 @@ try {
   execFileSync('ffmpeg',['-v','error','-i','pipe:0','-an','-vf','fps=12,hflip,scale=640:360','-pix_fmt','yuv420p',camera],
     {input:bytes})
   container = execFileSync('docker',['run','--rm','-d','-p','127.0.0.1:3000:3000','--tmpfs','/data:uid=1000,gid=1000',
-    '-e','ADMIN_PASSWORD='+randomUUID(),'-e','R2_PUBLIC_URL='+cdn,
+    // The local browser talks directly to the container over HTTP.
+    '-e','NODE_ENV=test','-e','ADMIN_PASSWORD='+randomUUID(),'-e','R2_PUBLIC_URL='+cdn,
     ...keys.flatMap(key=>['-e',key]),image],{env,encoding:'utf8'}).trim()
   await seed(container,reference,bytes)
   browser = await chromium.launch({channel:'chrome',args:[

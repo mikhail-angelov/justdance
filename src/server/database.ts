@@ -4,6 +4,8 @@ import type { Song, Track } from '../types.ts'
 
 const submissionBudget = 512 * 1024 ** 2
 const maxEntries = 500
+const adminIdle = 30*60000
+export const adminLifetime = 12*3600000
 
 export class Database {
   private readonly sql: DatabaseSync
@@ -16,7 +18,9 @@ export class Database {
       PRAGMA max_page_count=${Math.floor(1024 ** 3/pageSize)};
       PRAGMA journal_mode=WAL;
       PRAGMA journal_size_limit=16777216;
-      CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, expires INTEGER NOT NULL, admin INTEGER NOT NULL);
+      -- Revoke the former year-long admin grants. Guest identity lives in a separate cookie.
+      DROP TABLE IF EXISTS sessions;
+      CREATE TABLE IF NOT EXISTS admin_sessions (id TEXT PRIMARY KEY, expires INTEGER NOT NULL, last_seen INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS submissions (id INTEGER PRIMARY KEY, session TEXT, created TEXT DEFAULT CURRENT_TIMESTAMP,
         song TEXT NOT NULL, track TEXT, status TEXT DEFAULT 'new');
       CREATE UNIQUE INDEX IF NOT EXISTS submission_ids ON submissions(json_extract(song,'$.submissionId'));
@@ -35,7 +39,7 @@ export class Database {
       CREATE TABLE IF NOT EXISTS sources (id TEXT PRIMARY KEY, data TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS catalog (id TEXT PRIMARY KEY, data TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS track_assets (name TEXT PRIMARY KEY, body BLOB NOT NULL);`)
-    db.prepare('DELETE FROM sessions WHERE expires<=? OR admin=0').run(Date.now())
+    this.expireAdmins(Date.now())
     this.dataVersion = db.prepare('PRAGMA data_version')
   }
 
@@ -146,21 +150,24 @@ export class Database {
     }
   }
 
-  session(id:string) {
-    const row = this.sql.prepare('SELECT expires FROM sessions WHERE id=? AND admin=1 AND expires>?').get(id,Date.now())
-    return row && Number(row.expires)
+  private expireAdmins(now:number) {
+    this.sql.prepare('DELETE FROM admin_sessions WHERE expires<=? OR last_seen<=?').run(now,now-adminIdle)
   }
 
-  login(previous:string, id:string, expires:number) {
-    this.sql.prepare('DELETE FROM sessions WHERE id=? OR expires<=?').run(previous,Date.now())
-    this.sql.prepare('INSERT INTO sessions VALUES (?,?,1)').run(id,expires)
+  login(previous:string, id:string) {
+    const now = Date.now()
+    this.expireAdmins(now)
+    this.logout(previous)
+    this.sql.prepare('INSERT INTO admin_sessions VALUES (?,?,?)').run(id,now+adminLifetime,now)
   }
 
-  renew(id:string, expires:number) {
-    this.sql.prepare('UPDATE sessions SET expires=? WHERE id=?').run(expires,id)
+  authorizeAdmin(id:string) {
+    const now = Date.now()
+    return this.sql.prepare('UPDATE admin_sessions SET last_seen=? WHERE id=? AND expires>? AND last_seen>?')
+      .run(now,id,now,now-adminIdle).changes>0
   }
 
-  logout(id:string) { this.sql.prepare('DELETE FROM sessions WHERE id=?').run(id) }
+  logout(id:string) { this.sql.prepare('DELETE FROM admin_sessions WHERE id=?').run(id) }
 
   submit(session:string, song:Song, track?:Track) {
     const db = this.sql

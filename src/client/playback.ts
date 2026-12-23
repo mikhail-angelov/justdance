@@ -1,4 +1,5 @@
 import type { Song } from '../types'
+import { reportMedia } from './metrics'
 import { get } from 'idb-keyval'
 
 import { loadAPI, rutubeFrame, rutubeMessage, sendRutube, rutube } from './sources'
@@ -52,14 +53,10 @@ export function playback(finish: () => void, failed: (message: string) => void, 
         ahead = video.buffered.end(i)-video.currentTime
       }
     }
-    const data = {id:song.id,kind,offset,status,retries,position:Math.floor(video.currentTime),
+    const data = {kind,offset,status,retries,position:Math.floor(video.currentTime),
       buffer:Math.round(ahead*10)/10,ready:video.readyState,code:video.error?.code || 0,
       waitMs:waitingAt ? Math.round(performance.now()-waitingAt) : 0}
-    console.info('[video]',data)
-    if (!song.personal) {
-      void fetch('/api/media',{method:'POST',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify(data),keepalive:true}).catch(()=>{})
-    }
+    reportMedia(song,data)
   }
   navigator.serviceWorker?.addEventListener('message',e=>{
     const data = e.data

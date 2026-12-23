@@ -5,7 +5,7 @@ import type { Song } from '../types.ts'
 import type { Database } from './database.ts'
 import { versioned } from './video.ts'
 
-export type Paths = {library:string, videos:string}
+export type Paths = {library:string, videos:string, local?:string}
 export const safeId = /^[a-zA-Z0-9_-]{1,90}$/
 const json = <T>(path: string): T => JSON.parse(readFileSync(path, 'utf8'))
 
@@ -38,7 +38,7 @@ export class Catalog {
     const {library,videos} = this.paths
     const all = new Map(json<Song[]>('songs.json').map(s => {
       const file = (s.original ? s.youtube : s.id) + '.mp4'
-      if (existsSync(join('local',file))) s.local = '/local/' + file
+      if (this.paths.local && existsSync(join(this.paths.local,file))) s.local = '/local/' + file
       return [s.id,s]
     }))
     for (const id of readdirSync(library)) {

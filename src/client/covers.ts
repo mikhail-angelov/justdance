@@ -1,15 +1,20 @@
 import type { Song } from '../types'
 import { trackAsset } from './library'
 
-// Start the timeout only when a lazy image is actually in view.
+// Fetch the next row just before it scrolls into view.
 export const visibleCovers = new IntersectionObserver(entries=>{
   for (const {target,isIntersecting} of entries) {
     if (!isIntersecting) continue
     const img = target as HTMLImageElement
     visibleCovers.unobserve(img)
-    if (!img.complete) watchCover(img)
+    if (!img.isConnected) continue
+    if (img.dataset.src) {
+      img.src = img.dataset.src
+      delete img.dataset.src
+    }
+    if (img.dataset.s3 && !img.complete) watchCover(img)
   }
-})
+},{rootMargin:'220px 0px'})
 
 function watchCover(img:HTMLImageElement) {
   const src = img.src
@@ -34,17 +39,19 @@ function useBackup(img:HTMLImageElement) {
 export function songCover(song:Song,index:number) {
   const img = new Image()
   img.alt = ''
-  if (index < 4) img.fetchPriority = 'high'
-  else if (index >= 12) img.loading = 'lazy'
   const local = song.personal ? 'https://i.ytimg.com/vi/'+song.youtube+'/hqdefault.jpg'
     : song.coverUrl || (song.base ? song.base+'/cover.jpg' : '/'+song.id+'.jpg')
   const asset = trackAsset(song,'jpg')
   if (asset) {
     img.dataset.s3 = asset.s3
     img.dataset.backup = local
-    visibleCovers.observe(img)
   }
   img.onerror = () => useBackup(img)
-  img.src = asset?.cdn || local
+  const src = asset?.cdn || local
+  if (index===0) {
+    img.fetchPriority = 'high'
+    img.src = src
+  } else img.dataset.src = src
+  visibleCovers.observe(img)
   return img
 }

@@ -13,7 +13,8 @@ const siteEnv = ['SITE_DOMAIN','EN_DOMAIN','SPONSOR_URL','R2_PUBLIC_URL','FITNES
 
 function mount(server: ViteDevServer | PreviewServer) {
   const dev = 'transformRequest' in server
-  const env = {...process.env,...loadEnv(server.config.mode,process.cwd(),siteEnv)}
+  // Vite preview also connects directly, without the production reverse proxy.
+  const env:NodeJS.ProcessEnv = {...process.env,...loadEnv(server.config.mode,process.cwd(),siteEnv),NODE_ENV:'development'}
   const {app,close} = createApp(env,dev ? 'public' : 'dist',dev)
   server.httpServer?.once('close',close)
   // R2 only allows the deployed sites as browser origins. Serve published
@@ -58,12 +59,15 @@ function asset(file: string | URL) {
 
 export default defineConfig(({mode}) => {
   const english = mode === 'en'
+  const analytics = process.env.ANALYTICS_HTML?.trim()
+  const counter = analytics?.match(/\bym\(\s*['"]?(\d+)['"]?\s*,\s*['"]init['"]/)
   const labels = new Map(Object.entries(messages).map(([key,pair])=>[key,pair[english ? 1 : 0]]))
   return {
     build: {outDir:english ? 'dist/en' : 'dist', copyPublicDir:!english},
     // The pose worker is loaded separately from the main entry point.
     optimizeDeps: {include:['@mediapipe/tasks-vision']},
     define: {
+      'import.meta.env.VITE_METRIKA_ID': JSON.stringify(counter ? Number(counter[1]) : null),
       ...Object.fromEntries([...labels].map(([key,text])=>['UI.'+key,JSON.stringify(text)])),
       // CI checks the client without the model. Release builds include it.
       'import.meta.env.VITE_POSE': JSON.stringify(existsSync('public/pose.task') ? asset('public/pose.task') : {hash:'missing',size:0}),
@@ -102,8 +106,7 @@ export default defineConfig(({mode}) => {
         name: 'analytics-html',
         apply: 'build',
         transformIndexHtml(html) {
-          const snippet = process.env.ANALYTICS_HTML?.trim()
-          return snippet ? html.replace('<body>', () => `<body>\n${snippet}`) : html
+          return analytics ? html.replace('<body>', () => `<body>\n${analytics}`) : html
         },
       },
     ],
