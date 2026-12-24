@@ -12,4 +12,5 @@
 !public/pose.task
 !public/robots.txt
 !public/sitemap.xml
+!public/yandex_*.html
 **/.env*
