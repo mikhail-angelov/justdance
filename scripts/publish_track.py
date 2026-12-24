@@ -5,6 +5,7 @@ import os
 import re
 import subprocess
 import sys
+from pathlib import Path
 
 import r2
 from previews import preview
@@ -17,6 +18,8 @@ def publish(name, objects, assets):
     video = videos / (name + ".mp4")
     if song["id"] != name or not trimmed(song, probe(video)):
         sys.exit(f"{name}: сначала подготовь трек через make process")
+    if hls_dir:
+        song["hls"] = r2.publish_hls(Path(hls_dir), name)
     preview(video)
     song["r2"] = {
         "video": r2.publish(video, objects),
@@ -33,7 +36,7 @@ def publish(name, objects, assets):
     data = json.loads(subprocess.check_output(["curl", "-fsS", "--max-time", "20", "--retry", "2",
                                                r2.site + "/api/catalog"]))
     live = next((s for s in data["songs"] if s["id"] == name), {})
-    if live.get("r2") != song["r2"] or live.get("video"):
+    if live.get("r2") != song["r2"] or live.get("hls") != song.get("hls") or live.get("video"):
         sys.exit(f"{name}: публичный каталог не вернул новые адреса")
     for kind, path in copies.items():
         key = kind if kind == "preview" else kind + "Url"
@@ -57,6 +60,9 @@ def publish(name, objects, assets):
 
 
 names = os.getenv("TRACK", "").split()
+hls_dir = os.getenv("HLS_DIR")
+if hls_dir and len(names) != 1:
+    sys.exit("Для HLS_DIR укажи ровно один TRACK")
 if not names or not all(re.fullmatch(r"[a-zA-Z0-9_-]{1,90}", name) for name in names):
     sys.exit("Укажи TRACK с ID подготовленных треков")
 if not (r2.bucket and r2.account and r2.origin and os.getenv("SITE_DOMAIN") and os.getenv("SSH_TARGET")):

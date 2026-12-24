@@ -16,6 +16,7 @@
     "compression": "^1.8.2",
     "express": "^5.3.0",
     "express-rate-limit": "^8.7.6",
+    "hls.js": "^1.7.5",
     "idb-keyval": "^6.3.0",
     "lucide": "^1.91.0",
     "nodemailer": "^10.6.10"

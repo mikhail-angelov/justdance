@@ -74,6 +74,24 @@ def publish_asset(path, mime, existing):
     return url
 
 
+def publish_hls(folder, track):
+    # Keep relative playlist links intact and version the whole set together.
+    files = [folder / f"{height}p.{ext}" for ext in ("ts", "m3u8") for height in (360, 480, 720)]
+    files.append(folder / "master.m3u8")
+    hashes = {path: checksum(path) for path in files}
+    version = hashlib.sha256("".join(hashes.values()).encode()).hexdigest()[:24]
+    prefix = f"hls/{track}/{version}/"
+    existing = {item["Key"] for item in s3("list-objects-v2", "--prefix", prefix).get("Contents", [])}
+    for path, digest in hashes.items():
+        key = prefix + path.name
+        mime = "video/mp2t" if path.suffix == ".ts" else "application/vnd.apple.mpegurl"
+        if key not in existing:
+            upload(path, key, mime)
+        if not verified(origin + "/" + key, path.stat().st_size, digest, mime):
+            sys.exit(f"Нет на R2: {key}")
+    return origin + "/" + prefix + "master.m3u8"
+
+
 def publish_assets(songs, check):
     public = root / "public"
     wasm = root / "node_modules/@mediapipe/tasks-vision/wasm/vision_wasm_module_internal.wasm"

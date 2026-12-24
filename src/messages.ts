@@ -104,6 +104,8 @@ export const messages = {
   coachPoses: ["Скелеты танцоров в ролике", "Dancers’ poses in the video"],
   yourPoses: ["Игроки и их движения", "Players and their moves"],
   videoSource: ["Источник видео", "Video source"],
+  quality: ["Качество видео", "Video quality"],
+  autoQuality: ["Авто", "Auto"],
   source: ["Источник", "Source"],
   server: ["Сервер", "Server"],
   debug: ["Отладка", "Debug"],

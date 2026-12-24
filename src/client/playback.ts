@@ -1,13 +1,16 @@
+import type HlsPlayer from 'hls.js/light'
 import type { Song } from '../types'
 import { reportMedia } from './metrics'
 import { get } from 'idb-keyval'
-
 import { loadAPI, rutubeFrame, rutubeMessage, sendRutube, rutube } from './sources'
+
+const importHls = () => import('hls.js/light')
 
 const video = document.querySelector<HTMLVideoElement>('#clip')!
 const online = document.querySelector<HTMLElement>('#online')!
 const source = document.querySelector<HTMLElement>('#source')!
 const buttons = source.querySelectorAll('button')
+const quality = source.querySelector<HTMLSelectElement>('#quality')!
 const notice = document.querySelector<HTMLElement>('#notice')!
 const report = document.querySelector<HTMLDetailsElement>('#source-report')!
 const providers = [UI.server,'YouTube','Rutube'] as const
@@ -25,6 +28,7 @@ const fileErrors: Record<number,string> = {
 export function playback(finish: () => void, failed: (message: string) => void, isDance: () => boolean) {
   let song: Song
   let player: YT.Player | undefined
+  let hls: HlsPlayer | undefined
   let frame: HTMLIFrameElement | undefined
   let request = 0, deadline = 0, animation = 0
   let playing = false
@@ -118,6 +122,10 @@ export function playback(finish: () => void, failed: (message: string) => void, 
     old?.destroy()
     online.replaceChildren()
     video.onended = video.onerror = video.onloadedmetadata = video.onpause = video.onplay = null
+    hls?.destroy()
+    hls = undefined
+    quality.hidden = true
+    quality.onchange = null
     video.pause()
     video.removeAttribute('src')
     video.load()
@@ -254,6 +262,7 @@ export function playback(finish: () => void, failed: (message: string) => void, 
     // A worker controlling the page may never handle this particular media request.
     const hash = next.r2?.video.match(/[?&]v=\d+-([a-f0-9]{32})(?:&|$)/)?.[1]
     if (hash) files.push('/api/r2/'+hash)
+    if (next.hls && files.length) files.unshift(next.hls)
     fileIndex = 0
     retries = 0
   }
@@ -262,11 +271,56 @@ export function playback(finish: () => void, failed: (message: string) => void, 
     if (deviceUrl) URL.revokeObjectURL(deviceUrl)
     deviceUrl = undefined
   }
+  async function loadHls(url:string) {
+    const id = request
+    function unavailable() {
+      if (id!==request) return
+      if (preloaded) {
+        const next = preloaded
+        close()
+        preloaded = next
+        video.src = files[++fileIndex]
+      } else fallback(UI.formatError)
+    }
+    try {
+      const {default:Hls} = await importHls()
+      if (id!==request) return
+      if (!Hls.isSupported()) {
+        if (video.canPlayType('application/vnd.apple.mpegurl')) video.src = url
+        else unavailable()
+        return
+      }
+      // Avoid queuing minutes of low-quality segments after a slow start.
+      const stream = hls = new Hls({
+        startLevel:0, maxBufferLength:12, maxMaxBufferLength:20, backBufferLength:30,
+        abrEwmaFastVoD:2, abrEwmaSlowVoD:4,
+      })
+      stream.on(Hls.Events.ERROR,(_,error)=>{ if (error.fatal) unavailable() })
+      stream.on(Hls.Events.MANIFEST_PARSED,()=>{
+        const auto = new Option(UI.autoQuality,'-1')
+        quality.replaceChildren(auto,...stream.levels.map((level,i)=>new Option(level.height+'p',String(i))))
+        quality.hidden = stream.levels.length<2
+        quality.onchange = ()=>{
+          auto.text = UI.autoQuality
+          stream.nextLevel = Number(quality.value)
+        }
+        stream.on(Hls.Events.LEVEL_SWITCHED,(_,data)=>{
+          if (stream.autoLevelEnabled) auto.text = UI.autoQuality+' · '+stream.levels[data.level].height+'p'
+        })
+      })
+      stream.loadSource(url)
+      stream.attachMedia(video)
+    } catch { unavailable() }
+  }
   function preload(next:Song) {
     prepare(next)
     if (!files.length) return
     preloaded = next
     video.preload = 'auto'
+    if (next.hls===files[0]) {
+      void loadHls(next.hls)
+      return
+    }
     video.onerror = () => {
       if (fileIndex+1 < files.length) video.src = files[++fileIndex]
     }
@@ -323,7 +377,10 @@ export function playback(finish: () => void, failed: (message: string) => void, 
         if (id===request) fallback(reason,network)
       }
       video.onended=ended
-      if (!reuse) video.src=file
+      if (!reuse) {
+        if (file===song.hls) void loadHls(file)
+        else video.src=file
+      }
       if (video.readyState>=1) ready()
       else video.onloadedmetadata=ready
       return

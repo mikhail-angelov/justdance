@@ -990,7 +990,7 @@ document.addEventListener('visibilitychange', () => {
   if (state.phase === 'countdown' || ((state.phase==='rest' || inPlayer(state)) && !state.paused)) togglePause()
 })
 window.addEventListener('keydown', e => {
-  if (document.querySelector('dialog[open]')) return
+  if (document.querySelector('dialog[open]') || e.target instanceof HTMLSelectElement) return
   if (e.code === 'KeyD' && !e.repeat && !e.metaKey && !e.ctrlKey) {
     if (state.phase !== 'catalog') debugMode.click()
   }

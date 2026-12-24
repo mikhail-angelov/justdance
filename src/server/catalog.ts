@@ -46,7 +46,11 @@ export class Catalog {
       const dir = join(library,id)
       if (!existsSync(join(dir,'song.json')) || !existsSync(join(dir,'track.json'))) continue
       const song = json<Song>(join(dir,'song.json'))
-      if (song.id === id && validSources(song)) all.set(id,{...song,base:'/library/'+id})
+      if (song.id !== id) continue
+      const base = '/library/'+id
+      const localVideo = this.paths.local && existsSync(join(dir,'video.mp4'))
+      if (localVideo) song.video = base+'/video.mp4'
+      if (localVideo || validSources(song)) all.set(id,{...song,base})
     }
     for (const song of this.db.songs()) {
       if (song.trackUrl?.startsWith('/track-assets/')) all.set(song.id,song)
@@ -57,7 +61,7 @@ export class Catalog {
       const file = join(videos,song.id+'.mp4')
       const path = '/videos/'+song.id+'.mp4'
       song.r2 ??= mirrors[song.id]
-      if (!this.remoteVideo) song.video = versioned(file,path)
+      if (!this.remoteVideo && !song.video) song.video = versioned(file,path)
       song.preview ??= versioned(join(videos,'previews',song.id+'.mp4'),'/videos/previews/'+song.id+'.mp4')
       if (song.base) {
         song.coverUrl = versioned(join(library,song.id,'cover.jpg'),song.base+'/cover.jpg')

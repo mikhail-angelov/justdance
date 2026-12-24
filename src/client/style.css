@@ -231,6 +231,11 @@ dialog p,.privacy { font-size: .86em }
 #source button:hover { background: #ffffff20; transform: none }
 #source [aria-pressed=true] { color: var(--ink); background: var(--lime) }
 #source [aria-pressed=true]:hover { background: var(--lime) }
+#quality {
+  font: inherit; font-weight: 600; color: var(--paper); background: var(--ink);
+  border: 1px solid #ffffff50; border-radius: 2em; padding: .48em .5em; cursor: pointer;
+}
+#source:has(#quality:not([hidden])) span { display: none }
 #clip { width: 100%; height: 100%; object-fit: contain; display: block }
 .hud { grid-area: hud; width: 100%; padding: .65em; justify-content: space-between; align-items: start; gap: .6em }
 .tools,#meters { gap: .5em }
