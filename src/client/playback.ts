@@ -61,7 +61,7 @@ export function playback(finish: () => void, failed: (message: string) => void, 
   navigator.serviceWorker?.addEventListener('message',e=>{
     const data = e.data
     if (data?.type!=='video-cache' || data.url!==video.currentSrc) return
-    if (data.kind==='resume' && !pausedByUser) armTimeout()
+    if (data.kind==='resume' && !pausedByUser) armTimeout(15000)
     mediaEvent(data.kind,data.offset,data.status)
   })
   video.addEventListener('waiting',()=>{
@@ -89,9 +89,14 @@ export function playback(finish: () => void, failed: (message: string) => void, 
       (advanced ? UI.resumeVia : UI.connectVia)+current+UI.endQuote
     report.querySelector('p')!.textContent = summary()
   }
-  function armTimeout(ms = 15000) {
+  function armTimeout(ms?:number) {
     clearTimeout(deadline)
-    if (current===UI.server && song.r2 && !advanced && fileIndex===0 && files.length>1) ms=5000
+    // Let the worker try S3 first (5 s CDN timeout + 500 ms before resume).
+    if (current===UI.server && song.r2 && !advanced && !video.readyState &&
+        files[fileIndex]===song.r2.video && fileIndex+1<files.length) {
+      ms ??= navigator.serviceWorker?.controller ? 7000 : 5000
+    }
+    ms ??= 15000
     if (!pausedByUser) deadline = window.setTimeout(()=>{
       fallback(advanced ? UI.stalled : UI.startTimeout+ms/1000+UI.seconds,true)
     },ms)
@@ -246,9 +251,9 @@ export function playback(finish: () => void, failed: (message: string) => void, 
   function prepare(next:Song) {
     dispose()
     files = next.r2 ? [next.r2.video] : [next.video,next.local].filter((url): url is string => !!url)
-    // On the first visit a service worker may not yet control the page.
+    // A worker controlling the page may never handle this particular media request.
     const hash = next.r2?.video.match(/[?&]v=\d+-([a-f0-9]{32})(?:&|$)/)?.[1]
-    if (hash && !navigator.serviceWorker?.controller) files.push('/api/r2/'+hash)
+    if (hash) files.push('/api/r2/'+hash)
     fileIndex = 0
     retries = 0
   }
