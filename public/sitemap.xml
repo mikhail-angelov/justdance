@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url><loc>__SITE_ORIGIN__/</loc></url>
+  <url><loc>__SITE_ORIGIN__/dance-for-two</loc></url>
+  <url><loc>__SITE_ORIGIN__/fitness</loc></url>
+  <url><loc>__SITE_ORIGIN__/morning-workout</loc></url>
 </urlset>

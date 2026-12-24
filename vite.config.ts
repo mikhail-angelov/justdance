@@ -6,6 +6,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import songs from './songs.json' with { type: 'json' }
 import { createApp } from './src/server/app.ts'
+import { guides } from './src/server/guides.ts'
 import { siteTemplate } from './src/server/site.ts'
 import { messages } from './src/messages.ts'
 
@@ -97,9 +98,10 @@ export default defineConfig(({mode}) => {
       {
         name: 'local-site-settings',
         apply: 'serve',
-        transformIndexHtml(html) {
+        transformIndexHtml(html,ctx) {
           const env = loadEnv(mode,process.cwd(),siteEnv)
-          return siteTemplate(env,english ? env.EN_DOMAIN : env.SITE_DOMAIN)(html)
+          const path = ctx.originalUrl?.split('?')[0].replace(/\/$/,'') || '/'
+          return siteTemplate(env,english)(html,Object.hasOwn(guides,path) ? path : '/')
         },
       },
       {

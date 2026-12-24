@@ -8,7 +8,7 @@ import { catalog, renderCatalog, playSetupSample, stopSample, showFitness, track
 import { clock, restSeconds, Workout } from './fitness'
 import { showHall, showPlaces } from './hall'
 import { assetOrigin, songs, loadTrack, read, post } from './library'
-import { event, openReferral } from './metrics'
+import { event, openReferral, reportProgress } from './metrics'
 import { unlockSound, celebrate, countdownBurst, resultStars, stopEffects } from './effects'
 import './admin'
 import { drawCamera, drawSkeletons } from './poses'
@@ -184,7 +184,36 @@ function openLocation() {
   startSong(song,!history.state?.fromMenu)
 }
 
+function setupGuide() {
+  const page = document.querySelector<HTMLElement>('[data-guide]')?.dataset.guide
+  if (!page) return
+  const duo = page==='/dance-for-two'
+  function choose(preview:boolean) {
+    showFitness(!duo)
+    mode(preview ? 0 : duo ? 2 : 1)
+    if (page==='/morning-workout') {
+      const song = songs.find(s=>s.id==='utrennyaya-zaryadka' && s.fitness)
+      if (song) return selectSong(song)
+      el('#library-note').textContent = UI.unknownTrack
+    }
+    renderCatalog()
+    const library = el('.library')
+    library.focus({preventScroll:true})
+    library.scrollIntoView()
+  }
+  if (!location.hash) {
+    dispatch({type:'mode',players:duo ? 2 : 1})
+    showFitness(!duo)
+  }
+  for (const id of ['guide-play','guide-watch']) {
+    const button = el<HTMLButtonElement>('#'+id)
+    button.disabled = false
+    button.onclick = ()=>choose(id==='guide-watch')
+  }
+}
+
 catalog(selectSong,startWorkout).then(()=>{
+  setupGuide()
   window.addEventListener('popstate',openLocation)
   openLocation()
 })
@@ -235,7 +264,7 @@ function show(title: string, results = false) {
 }
 el('#help').onclick = () => {
   show(UI.help)
-  content.append(el<HTMLTemplateElement>('#instructions').content.cloneNode(true))
+  content.append(el<HTMLTemplateElement>('#instructions').content.cloneNode(true),el('.guide-links').cloneNode(true))
 }
 const support = el<HTMLDialogElement>('#support-dialog')
 const supportForm = support.querySelector('form')!
@@ -588,6 +617,7 @@ function update(poses: Pose[], time: number | null, frame?: ImageBitmap) {
     drawCamera(canvas, bodies)
   } else if (time !== null && active) {
     active.update(track,time,bodies)
+    reportProgress(state.song,active)
     const hits: HTMLElement[] = []
     let star = false, strong = false
     active.players.forEach(({ score }, i) => {
@@ -621,6 +651,7 @@ function modelFailed(message: string) {
   worker = undefined
   modelPlayers = 0
   retryModel.hidden = false
+  if (hasCamera(state)) event(state.song,'model_failed')
   if (!inPlayer(state)) status.textContent = message
   if (state.phase === 'dance') watchOnly(message)
   else renderState()
@@ -717,6 +748,7 @@ async function prepareTrack(id: number) {
   } catch (error) {
     if (id !== state.session) return
     console.error(error)
+    event(state.song,'motion_failed')
     dispatch({type:'track',track:null})
     if (state.phase === 'dance') watchOnly(UI.trackFailed)
   }
@@ -799,7 +831,10 @@ async function prepareCamera(id: number, resume = false) {
     if (id !== state.session || attempt !== captureId) return stream.getTracks().forEach(t => t.stop())
     camera.srcObject = stream
     stream.getVideoTracks()[0].onended = () => {
-      if (camera.srcObject === stream) watchOnly(UI.cameraLost)
+      if (camera.srcObject === stream) {
+        event(state.song,'camera_lost')
+        watchOnly(UI.cameraLost)
+      }
     }
     await camera.play()
     if (camera.srcObject !== stream) return
@@ -817,8 +852,10 @@ async function prepareCamera(id: number, resume = false) {
       tick()
     }
     startCapture()
-  } catch {
-    if (id === state.session && attempt === captureId) watchOnly(UI.noWebcam)
+  } catch (error) {
+    if (id !== state.session || attempt !== captureId) return
+    event(state.song,error instanceof DOMException && error.name==='NotAllowedError' ? 'camera_denied' : 'camera_failed')
+    watchOnly(UI.noWebcam)
   }
 }
 

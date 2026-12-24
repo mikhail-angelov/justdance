@@ -1,5 +1,8 @@
 // Russian and English copy, selected by Vite at build time.
 export const messages = {
+  duoGuide: ["Как танцевать вдвоём", "How to dance together"],
+  fitnessGuide: ["Тренировки дома", "Workouts at home"],
+  morningGuide: ["Утренняя зарядка", "Morning workout"],
   title: ["MOVE! — танцевальная игра с камерой для одного или двоих", "MOVE! — Webcam Dance Game for One or Two Players"],
   description: ["Танцуй один или с друзьями прямо в браузере. Выбирай трек, повторяй движения и собирай звёзды. Для игры нужна только веб-камера.", "Dance solo or with a friend right in your browser. Pick a track, mirror the moves and earn stars. All you need is a webcam."],
   socialTitle: ["MOVE! — танцевальная игра для вечеринки", "MOVE! — A Dance Game for Your Party"],

@@ -6,11 +6,11 @@
   <meta name="theme-color" content="#ff6029">
   <title>{{title}}</title>
   <meta name="description" content="{{description}}">
-  <link rel="canonical" href="__SITE_ORIGIN__/">
+  <link rel="canonical" href="__PAGE_URL__">
   <meta property="og:type" content="website">
   <meta property="og:locale" content="{{locale}}">
   <meta property="og:site_name" content="MOVE!">
-  <meta property="og:url" content="__SITE_ORIGIN__/">
+  <meta property="og:url" content="__PAGE_URL__">
   <meta property="og:title" content="{{socialTitle}}">
   <meta property="og:description" content="{{socialDescription}}">
   <meta property="og:image" content="__SITE_ORIGIN__/move-preview.png">
@@ -24,7 +24,7 @@
 <body>
   <main id="home">
     <header>
-      <div class="logo"><svg viewBox="0 0 54 54"><path d="M1 22h7v13H1zm10-9h7v30h-7zM21 2h7v50h-7zm10 13h7v25h-7zm10 6h7v13h-7z"/></svg>MOVE!</div>
+      <a class="logo" href="/"><svg viewBox="0 0 54 54"><path d="M1 22h7v13H1zm10-9h7v30h-7zM21 2h7v50h-7zm10 13h7v25h-7zm10 6h7v13h-7z"/></svg>MOVE!</a>
       <a class="sponsor" href="__SPONSOR_URL__" target="_blank" rel="noopener noreferrer"
         aria-label="{{sponsor}} Code Bricks ↗ — {{sponsorLink}}" title="{{onYouTube}}">
         <img src="/codebricks.svg" alt="" width="40" height="40">
@@ -41,7 +41,8 @@
         <button class="full round" title="{{full}}"><i data-lucide="maximize"></i></button>
       </nav>
     </header>
-    <section class="library">
+    <!--guide-->
+    <section class="library" tabindex="-1">
       <div class="picker">
         <h1><span id="catalog-title">{{choose}}</span> <svg class="smile" viewBox="0 0 100 100">
           <circle cx="50" cy="50" r="47" fill="#d2ff3f" stroke="currentColor" stroke-width="4"/>
@@ -77,6 +78,11 @@
         <h2>{{programs}}</h2>
       </section>
       <div id="songs"></div>
+      <footer class="guide-links">
+        <a href="/dance-for-two">{{duoGuide}}</a>
+        <a href="/fitness">{{fitnessGuide}}</a>
+        <a href="/morning-workout">{{morningGuide}}</a>
+      </footer>
       <div id="link-copied" role="status"></div>
     </section>
     <button id="admin" title="{{admin}}" aria-label="{{admin}}"><i data-lucide="lock-keyhole"></i></button>

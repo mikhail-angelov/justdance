@@ -41,6 +41,7 @@ header {
 }
 #home :is(button,select) { scroll-margin-top: clamp(78px,11svh,145px) }
 .logo {
+  color:inherit; text-decoration:none;
   gap: .14em; font: 400 clamp(32px,3.2vw,68px)/1 Anton,sans-serif;
   letter-spacing: -.035em; transform: skew(-11deg) rotate(-4deg);
 }
@@ -78,7 +79,7 @@ nav { gap: 1.4vw; font-size: clamp(16px,1.32vw,28px); margin-left: auto }
 .library { width: min(91vw, 118svh); margin: auto; padding: 1svh 0 2.5svh; font-size: min(1.7vw, 2.1svh) }
 .picker { justify-content: space-between; gap: .75em }
 .picker { margin-bottom: 1.4em }
-h1 {
+h1,.picker h2 {
   display: flex; align-items: center; gap: .34em; font-weight: 850; font-size: 2.8em; letter-spacing: -.035em;
   line-height: 1; text-transform: uppercase; color: var(--paper); transform: skew(-9deg) rotate(-2deg);
   -webkit-text-stroke: .065em var(--ink); paint-order: stroke fill; text-shadow: .06em .08em var(--ink);
@@ -652,4 +653,39 @@ details summary { cursor:pointer; font-weight:750 }
 #meters [data-framing="good"] b::before,#meters .solo-meter[data-framing="good"] em::before { content:'✓ '; color:var(--signal) }
 @media (max-width:660px), (max-height:580px) {
   #status span { flex-direction:column; gap:.1em; font-size:clamp(13px,3.8vw,16px); border-radius:1em }
+}
+
+/* Search landing pages share the catalog and its camera controls. */
+.guide {
+  width:91vw; margin:clamp(28px,5vh,72px) auto; display:grid;
+  grid-template-columns: 1.4fr 1fr; gap:5vw; align-items:center;
+  font-size:clamp(16px,1.3vw,23px); line-height:1.45;
+}
+.guide h1 { font-size:clamp(38px,4.4vw,86px); margin:0 0 .45em .08em; text-wrap:balance }
+.guide p { max-width:50ch; font-weight:550 }
+.guide aside {
+  padding:1.4em; border:.16em solid; border-radius:1.25em; background:var(--paper);
+  box-shadow:.25em .32em var(--ink);
+}
+.guide aside h2 { font-size:1.3em; font-weight:850 }
+.guide ol { list-style:none; padding:0; counter-reset:step; margin:.8em 0 }
+.guide li { counter-increment:step; display:flex; gap:.7em; align-items:baseline; margin:.6em 0 }
+.guide li::before {
+  content:counter(step); background:var(--lime); border:2px solid; border-radius:50%;
+  flex:none; width:1.6em; line-height:1.6; text-align:center; font-weight:850;
+}
+.guide aside p { padding-top:.9em; border-top:1px solid; font-size:.86em }
+.guide-actions,.guide-links { display:flex; gap:1em 1.4em; align-items:center; flex-wrap:wrap }
+.guide-actions { margin-top:1.3em }
+.guide-actions .primary { font-size:1.08em; padding:.75em 1.2em }
+.guide-links { justify-content:center; padding:2em 0 3em }
+#modal .guide-links { padding:.9em 0; gap:.6em 1em; justify-content:start; font-size:.9em }
+.guide-links a,#guide-watch { color:inherit; font-weight:700; text-decoration:underline; text-underline-offset:.2em }
+.library { scroll-margin-top:clamp(90px,13vh,160px) }
+@media (max-width:800px) {
+  .guide { grid-template-columns:minmax(0,1fr); gap:1.6em; margin:2em auto }
+  .guide h1 { font-size:clamp(28px,9vw,38px) }
+  .guide aside { padding:1em }
+  .guide-actions { justify-content:center }
+  .guide-links { flex-direction:column }
 }
