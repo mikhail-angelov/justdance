@@ -132,6 +132,12 @@ export function createApi({db,catalog,r2,paths,password,production,domains}: Dep
     if (!link) return res.sendStatus(503)
     res.status(307).location(link).end()
   })
+  api.get('/r2/hls/:id',(req,res)=>{
+    const master = catalog.get().songs.find(s=>s.id===req.params.id)?.hls
+    const links = master && r2.signHls(master)
+    if (!links) return res.sendStatus(404)
+    res.json(links)
+  })
   api.use((req,res,next)=>{
     if (!req.sid && req.path!=='/admin/login') {
       const secret = token()

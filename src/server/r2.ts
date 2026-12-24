@@ -60,6 +60,15 @@ export class R2 {
     if (match) return this.signGet('videos/'+match[1])
   }
 
+  signHls(master:string) {
+    if (!this.sign || !this.origin || !master.startsWith(this.origin+'/')) return
+    const key = master.slice(this.origin.length+1)
+    const folder = /^(hls\/[\w-]+\/[a-f0-9]{24}\/)master\.m3u8$/.exec(key)?.[1]
+    if (!folder) return
+    const files = ['master.m3u8', ...[360,480,720].flatMap(h=>[h+'p.m3u8', h+'p.ts'])]
+    return Object.fromEntries(files.map(name=>[name,this.signGet(folder+name)]))
+  }
+
   signAsset(name:string) {
     if (/^[a-f0-9]{64}\.(jpg|bin)$/.test(name)) return this.signGet('assets/'+name)
   }

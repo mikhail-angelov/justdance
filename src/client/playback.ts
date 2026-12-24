@@ -271,7 +271,7 @@ export function playback(finish: () => void, failed: (message: string) => void, 
     if (deviceUrl) URL.revokeObjectURL(deviceUrl)
     deviceUrl = undefined
   }
-  async function loadHls(url:string) {
+  async function loadHls(url:string, track:Song) {
     const id = request
     function unavailable() {
       if (id!==request) return
@@ -283,7 +283,11 @@ export function playback(finish: () => void, failed: (message: string) => void, 
       } else fallback(UI.formatError)
     }
     try {
-      const {default:Hls} = await importHls()
+      // Fetch all seven URLs once. Relative playlist paths lose the R2 signature.
+      const signed = track.r2 ? fetch('/api/r2/hls/'+encodeURIComponent(track.id), {
+        signal:AbortSignal.timeout(2000)
+      }).then(r=>r.ok ? r.json() : undefined).catch(()=>undefined) : undefined
+      const [{default:Hls}, links] = await Promise.all([importHls(), signed])
       if (id!==request) return
       if (!Hls.isSupported()) {
         if (video.canPlayType('application/vnd.apple.mpegurl')) video.src = url
@@ -292,6 +296,10 @@ export function playback(finish: () => void, failed: (message: string) => void, 
       }
       // Avoid queuing minutes of low-quality segments after a slow start.
       const stream = hls = new Hls({
+        xhrSetup(xhr,src) {
+          const name = new URL(src).pathname.split('/').pop()!
+          if (links?.[name]) xhr.open('GET',links[name])
+        },
         startLevel:0, maxBufferLength:12, maxMaxBufferLength:20, backBufferLength:30,
         abrEwmaFastVoD:2, abrEwmaSlowVoD:4,
       })
@@ -318,7 +326,7 @@ export function playback(finish: () => void, failed: (message: string) => void, 
     preloaded = next
     video.preload = 'auto'
     if (next.hls===files[0]) {
-      void loadHls(next.hls)
+      void loadHls(next.hls,next)
       return
     }
     video.onerror = () => {
@@ -378,7 +386,7 @@ export function playback(finish: () => void, failed: (message: string) => void, 
       }
       video.onended=ended
       if (!reuse) {
-        if (file===song.hls) void loadHls(file)
+        if (file===song.hls) void loadHls(file,song)
         else video.src=file
       }
       if (video.readyState>=1) ready()
