@@ -40,6 +40,11 @@ export function siteTemplate(env: NodeJS.ProcessEnv, en=false) {
 
 export function serveSite(app: Express, env:NodeJS.ProcessEnv, assets:string) {
   const domain = env.EN_DOMAIN?.toLowerCase()
+  const googleVerification = 'google26ef5d930a98175d.html'
+  app.get('/'+googleVerification,(req,res)=>{
+    if (req.hostname.toLowerCase()!==domain) return res.sendStatus(404)
+    res.sendFile(googleVerification,{root:import.meta.dirname})
+  })
   const russian = siteTemplate(env)
   const english = siteTemplate(env,true)
   const ruIndex = readFileSync(assets+'/index.html','utf8')

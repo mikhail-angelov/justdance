@@ -6,6 +6,7 @@
 !songs.json
 !index.html
 !src/**/*.ts
+!src/server/google*.html
 !src/**/*.css
 !public/*.svg
 !public/move-preview.png
