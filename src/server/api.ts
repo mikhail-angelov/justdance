@@ -130,6 +130,8 @@ export function createApi({db,catalog,r2,paths,password,production,domains}: Dep
     if (!catalog.get().files.has(name)) return res.sendStatus(404)
     const link = r2.signAsset(name)
     if (!link) return res.sendStatus(503)
+    // Signed URLs have at least one hour left when issued. Reuse cover redirects across reloads.
+    if (name.endsWith('.jpg')) res.set('Cache-Control','private, max-age=1800, immutable')
     res.status(307).location(link).end()
   })
   api.get('/r2/hls/:id',(req,res)=>{

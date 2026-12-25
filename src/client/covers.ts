@@ -12,7 +12,7 @@ export const visibleCovers = new IntersectionObserver(entries=>{
       img.src = img.dataset.src
       delete img.dataset.src
     }
-    if (img.dataset.s3 && !img.complete) watchCover(img)
+    if (img.dataset.cdn && !img.complete) watchCover(img)
   }
 },{rootMargin:'220px 0px'})
 
@@ -20,13 +20,13 @@ function watchCover(img:HTMLImageElement) {
   const src = img.src
   window.setTimeout(()=>{
     if (img.isConnected && !img.complete && img.src===src) useBackup(img)
-  },img.dataset.s3 ? 2500 : 4000)
+  },img.dataset.cdn ? 2500 : 4000)
 }
 
 function useBackup(img:HTMLImageElement) {
-  if (img.dataset.s3) {
-    img.src = img.dataset.s3
-    delete img.dataset.s3
+  if (img.dataset.cdn) {
+    img.src = img.dataset.cdn
+    delete img.dataset.cdn
     watchCover(img)
     return
   }
@@ -43,11 +43,11 @@ export function songCover(song:Song,index:number) {
     : song.coverUrl || (song.base ? song.base+'/cover.jpg' : '/'+song.id+'.jpg')
   const asset = trackAsset(song,'jpg')
   if (asset) {
-    img.dataset.s3 = asset.s3
+    img.dataset.cdn = asset.cdn
     img.dataset.backup = local
   }
   img.onerror = () => useBackup(img)
-  const src = asset?.cdn || local
+  const src = asset?.s3 || local
   if (index===0) {
     img.fetchPriority = 'high'
     img.src = src
