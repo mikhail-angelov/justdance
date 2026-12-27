@@ -44,13 +44,24 @@ jobs:
 
   release:
     needs: image
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    environment: android-release
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build and verify signed Android TV APK
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: android-tv/build.sh release
       - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+          gh release create "$GITHUB_REF_NAME" local/android-tv/release/MOVE.apk --repo "$GITHUB_REPOSITORY" \
             --verify-tag --title "Release $GITHUB_REF_NAME" --generate-notes

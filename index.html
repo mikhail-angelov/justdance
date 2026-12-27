@@ -30,14 +30,15 @@
         <img src="/codebricks.svg" alt="" width="40" height="40">
         <span>{{sponsor}} <strong>Code Bricks ↗</strong></span>
       </a>
-      <button id="sound" role="switch" aria-checked="true" aria-label="{{sound}}" title="{{hover}}">
-        <i data-lucide="volume-2"></i><i data-lucide="volume-x"></i><span>{{sound}}</span>
+      <button id="phone-link" hidden aria-label="{{phoneCamera}}" title="{{phoneCamera}}" aria-pressed="false">
+        <i data-lucide="smartphone"></i><span>{{phoneCamera}}</span>
       </button>
       <nav>
         <button id="import" aria-label="{{addTrack}}" title="{{addTrack}}" aria-haspopup="dialog"><i data-lucide="plus"></i><span>{{add}}</span></button>
         <button id="ranking" aria-label="{{records}}"><i data-lucide="trophy"></i><span>{{records}}</span></button>
         <button id="help" aria-label="{{help}}"><i data-lucide="circle-help"></i><span>{{help}}</span></button>
         <button id="support" aria-label="{{support}}" title="{{support}}" aria-haspopup="dialog"><i data-lucide="message-circle"></i><span>{{support}}</span></button>
+        <button id="settings" class="round" aria-label="{{settings}}" title="{{settings}}" aria-haspopup="dialog" aria-controls="settings-dialog"><i data-lucide="settings"></i></button>
         <button class="full round" title="{{full}}"><i data-lucide="maximize"></i></button>
       </nav>
     </header>
@@ -68,7 +69,6 @@
           <option value="1">{{easy}}</option><option value="2">{{medium}}</option>
           <option value="3">{{hard}}</option><option value="0">{{freestyle}}</option>
         </select>
-        <button id="fx" aria-pressed="true" aria-label="{{effects}}" title="{{effects}}"><i data-lucide="music-2"></i><span>{{effects}}</span></button>
       </div>
       <p id="library-note" role="status"></p>
       <section id="workouts" hidden>
@@ -179,6 +179,25 @@
     </div>
     <p class="privacy">{{privacy}}</p>
   </section>
+  <dialog id="settings-dialog" aria-labelledby="settings-title">
+    <button class="round dismiss" aria-label="{{close}}" title="{{close}}"><i data-lucide="x"></i></button>
+    <h2 id="settings-title">{{settings}}</h2>
+    <button id="sound" role="switch" aria-checked="true" autofocus>
+      <i data-lucide="volume-2"></i><i data-lucide="volume-x"></i><span>{{sound}}</span>
+      <small class="on">{{soundOn}}</small><small class="off">{{soundOff}}</small>
+    </button>
+    <button id="fx" role="switch" aria-checked="true">
+      <i data-lucide="music-2"></i><span>{{effects}}</span>
+      <small class="on">{{soundOn}}</small><small class="off">{{soundOff}}</small>
+    </button>
+    <p>{{settingsSaved}}</p>
+  </dialog>
+  <dialog id="tv-exit" aria-labelledby="tv-exit-title">
+    <h2 id="tv-exit-title">{{tvExit}}</h2>
+    <p>{{tvExitHint}}</p>
+    <button class="primary" autofocus>{{tvExitYes}}</button>
+    <button>{{tvExitNo}}</button>
+  </dialog>
   <dialog id="modal">
     <button class="round" id="close" title="{{close}}"><i data-lucide="x"></i></button>
     <h2></h2>

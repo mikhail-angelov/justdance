@@ -1,0 +1,4 @@
+#phone-pair { width:min(92vw,560px); text-align:center; padding:clamp(20px,4vh,40px) }
+#phone-pair h2 { padding:0; font-size:clamp(22px,4vh,34px) }
+#phone-pair .qr svg { display:block; margin:2vh auto; width:min(68vw,46vh,340px); background:white; border-radius:12px }
+#phone-pair p { margin:1em auto 1.4em; max-width:38ch; line-height:1.45 }

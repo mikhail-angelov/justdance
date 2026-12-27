@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="{{lang}}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#171412">
+  <meta name="robots" content="noindex">
+  <meta name="referrer" content="no-referrer">
+  <title>MOVE! · {{phoneCamera}}</title>
+  <script type="module" src="/src/phone/camera.ts"></script>
+</head>
+<body>
+  <main>
+    <header><b>MOVE!</b><span>{{phoneCamera}}</span></header>
+    <div id="view">
+      <video playsinline muted></video>
+      <canvas hidden></canvas>
+      <div id="welcome">
+        <h1>{{phoneTitle}}</h1>
+        <p>{{phonePlace}}</p>
+      </div>
+    </div>
+    <section>
+      <strong role="status">{{phoneReady}}</strong>
+      <p>{{phonePrivacy}}</p>
+      <span id="format" hidden></span>
+      <button id="connect">{{phoneEnable}}</button>
+      <button id="light" hidden aria-label="{{phoneLight}}" aria-pressed="false"></button>
+      <button id="fullscreen" hidden aria-label="{{full}}"></button>
+      <button id="stop" hidden>{{phoneStop}}</button>
+    </section>
+  </main>
+</body>
+</html>

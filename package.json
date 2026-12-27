@@ -5,6 +5,7 @@
   "scripts": {
     "test": "node --test test/*.test.mjs",
     "dev": "vite --host 127.0.0.1",
+    "phone": "vite build --mode phone && node --env-file-if-exists=.env --env-file-if-exists=.env.r2 src/phone/server.ts",
     "build": "tsc --noEmit && vite build && vite build --mode en",
     "preview": "vite preview --host 127.0.0.1",
     "start": "node src/server/index.ts"
@@ -19,14 +20,17 @@
     "hls.js": "^1.7.5",
     "idb-keyval": "^6.3.0",
     "lucide": "^1.91.0",
-    "nodemailer": "^10.6.10"
+    "nodemailer": "^10.6.10",
+    "ws": "^8.23.4"
   },
   "devDependencies": {
     "@types/compression": "^1.8.1",
     "@types/express": "^5.0.6",
     "@types/node": "^26.6.12",
     "@types/nodemailer": "^8.0.2",
+    "@types/ws": "^8.18.2",
     "@types/youtube": "^0.3.0",
+    "qrcode-generator": "^2.0.4",
     "typescript": "^7.0.2",
     "vite": "^8.4.3"
   },

@@ -1,5 +1,5 @@
 import type { Song } from '../types'
-import { suggestTitle, songs, refresh, lastPlay, popularity, addSong, removeSong, useServerCatalog } from './library'
+import { suggestTitle, songs, refresh, lastPlay, popularity, addSong, removeSong, useServerCatalog, read } from './library'
 import { createIcons, Play, Trash2, Dumbbell, Shuffle, Share2 } from 'lucide'
 import { clock, plan, Workout } from './fitness'
 import { songCover, visibleCovers } from './covers'
@@ -11,18 +11,17 @@ const previews = new Map<string, HTMLVideoElement>()
 let active: HTMLVideoElement | undefined
 let preparing = false
 let hoverTimer = 0
-let muted = false
+let muted = !read('move.previewSound',true)
 let blocked = false
 
 function updateSound() {
-  const audible = !muted && !blocked
-  sound.setAttribute('aria-checked', String(audible))
-  sound.querySelector('span')!.textContent = blocked ? UI.enableSound : UI.sound
-  sound.title = audible ? UI.hover : UI.enableHover
-  if (active) active.muted = !audible
+  sound.setAttribute('aria-checked', String(!muted))
+  if (active) active.muted = muted || blocked
 }
+updateSound()
 sound.onclick = () => {
-  muted = !muted && !blocked
+  muted = !muted
+  try { localStorage.setItem('move.previewSound',String(!muted)) } catch {}
   blocked = false
   updateSound()
 }

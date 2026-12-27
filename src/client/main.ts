@@ -2,9 +2,9 @@ import type { Song, Pose } from '../types'
 import '@fontsource/anton/latin-400.css'
 import '@fontsource-variable/golos-text'
 import './style.css'
-import { createElement, createIcons, Music2, Plus, LockKeyhole, ScanLine, PersonStanding, Video, Trophy, CircleHelp, MessageCircle, Maximize, Minimize, Volume2, VolumeX, UserRound, UsersRound, Play, CirclePlay, Pause, X } from 'lucide'
+import { createElement, createIcons, Music2, Smartphone, Settings, Plus, LockKeyhole, ScanLine, PersonStanding, Video, Trophy, CircleHelp, MessageCircle, Maximize, Minimize, Volume2, VolumeX, UserRound, UsersRound, Play, CirclePlay, Pause, X } from 'lucide'
 import { playback } from './playback'
-import { setupRemote, setTvMode, tvMode } from './remote'
+import { remoteEnabled, setupRemote, setRemoteEnabled, tvMode } from './remote'
 import { catalog, renderCatalog, playSetupSample, stopSample, showFitness, trackHash } from './catalog'
 import { clock, restSeconds, Workout } from './fitness'
 import { showHall, showPlaces } from './hall'
@@ -18,6 +18,9 @@ import { coachesAt } from './scoring'
 import type { Round, Result } from './round'
 import { reduce, initialSession, hasCamera, inPlayer, type Action, type State, type Players } from './state'
 import videoCache from './video-cache?worker&url'
+import type { setupPhone } from '../phone/host'
+
+const loadPhone = () => import('../phone/host')
 
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   void navigator.serviceWorker.register(videoCache).catch(error=>console.warn(UI.cacheError,error))
@@ -53,6 +56,9 @@ restVideo.onerror = () => {
 const retryModel = el<HTMLButtonElement>('#retry-model')
 const reconnect = el<HTMLButtonElement>('#reconnect')
 let worker: Worker | undefined
+let phone: ReturnType<typeof setupPhone> | undefined
+let roundStartedAt = 0
+let previewOnReturn = false
 let modelPlayers = 0
 let modelTimeout = 0
 let timer = 0
@@ -97,7 +103,10 @@ function dispatch(action: Action) {
     if (state.phase==='rest' && !state.paused) void playRest()
     else if (previous.phase==='rest') restVideo.pause()
   }
-  if (state.round !== previous.round) renderMeters(state.round)
+  if (state.round !== previous.round) {
+    if (state.round) roundStartedAt = performance.now()
+    renderMeters(state.round)
+  }
   if (action.type === 'framing') return renderFraming()
   if (action.type !== 'tick') renderState()
 }
@@ -219,7 +228,7 @@ catalog(selectSong,startWorkout).then(()=>{
   window.addEventListener('popstate',openLocation)
   openLocation()
 })
-createIcons({ icons: { Music2, Plus, LockKeyhole, ScanLine, PersonStanding, Video, Trophy, CircleHelp, MessageCircle, Maximize, Volume2, VolumeX, UserRound, UsersRound, Play, CirclePlay, Pause, X } })
+createIcons({ icons: { Music2, Smartphone, Settings, Plus, LockKeyhole, ScanLine, PersonStanding, Video, Trophy, CircleHelp, MessageCircle, Maximize, Volume2, VolumeX, UserRound, UsersRound, Play, CirclePlay, Pause, X } })
 const fullButtons = document.querySelectorAll<HTMLButtonElement>('.full')
 let dimTimer = 0
 function revealTools() {
@@ -264,13 +273,19 @@ function show(title: string, results = false) {
   el('#again').hidden = !results
   dialog.showModal()
 }
+el('#settings').onclick = ()=>{
+  stopSample()
+  el<HTMLDialogElement>('#settings-dialog').showModal()
+}
 el('#help').onclick = () => {
   show(UI.help)
   content.append(el<HTMLTemplateElement>('#instructions').content.cloneNode(true),el('.guide-links').cloneNode(true))
   const remote = el<HTMLInputElement>('#tv-mode')
-  remote.checked = tvMode
+  remote.checked = remoteEnabled
   remote.onchange = () => {
-    setTvMode(remote.checked)
+    const wasTvMode = tvMode
+    setRemoteEnabled(remote.checked)
+    if (tvMode===wasTvMode) return
     if (tvMode) mode(0)
     useServerCatalog(tvMode)
     renderCatalog()
@@ -508,13 +523,15 @@ function advance(reason: 'finish'|'untracked'|'failed'|'exit', message: string) 
 
 function nextSong() {
   if (state.phase!=='rest') return
-  if (camera.srcObject && (state.trackFailed || !worker)) {
+  const tracking = phone?.active || !!camera.srcObject
+  if (tracking && (state.trackFailed || (!worker && !phone?.active))) {
     watchOnly(state.trackFailed ? UI.trackFailed : UI.noTracking)
   }
-  dispatch({type:'next',preview:!camera.srcObject})
-  if (camera.srcObject) {
+  const preview = !camera.srcObject && !phone?.active
+  dispatch({type:'next',preview})
+  if (!preview) {
     guide = new FramingGuide()
-    startCapture()
+    if (!phone?.active) startCapture()
   }
   openPlayer()
 }
@@ -526,6 +543,7 @@ el('#next-now').onclick = nextSong
 
 function stopCamera() {
   captureId++
+  phone?.stop()
   const stream = camera.srcObject as MediaStream | null
   stream?.getTracks().forEach(t => t.stop())
   camera.srcObject = null
@@ -546,6 +564,8 @@ function resetGame(reason: 'exit'|'pagehide'|'finish'|'untracked'|'failed' = 'ex
   workout = undefined
   stopCamera()
   dispatch({type:'close'})
+  if (previewOnReturn) dispatch({type:'mode',players:0})
+  previewOnReturn = false
 }
 function exit(reason?: 'exit'|'finish'|'untracked'|'failed') {
   resetGame(reason)
@@ -581,9 +601,9 @@ function syncDebug() {
   showCamera.ariaPressed = String(state.camera)
   showReference.ariaPressed = String(state.reference)
   showReference.hidden = !!song.freestyle
-  showCamera.hidden = phase === 'preview'
+  showCamera.hidden = phase === 'preview' || !!phone?.active
   debugOptions.hidden = !debug || (showCamera.hidden && showReference.hidden)
-  camera.hidden = debug && !state.camera
+  camera.hidden = !!phone?.active || (debug && !state.camera)
   reference.hidden = !debug || !inPlayer(state) || !track || !state.reference
   feed.hidden = !debug || phase !== 'dance' || !state.round
   if (feed.hidden) drawCamera(feed, [])
@@ -655,11 +675,15 @@ function update(poses: Pose[], time: number | null, frame?: ImageBitmap) {
   }
 }
 
-function modelFailed(message: string) {
+function stopModel() {
   clearTimeout(modelTimeout)
   worker?.terminate()
   worker = undefined
   modelPlayers = 0
+}
+
+function modelFailed(message: string) {
+  stopModel()
   retryModel.hidden = false
   if (hasCamera(state)) event(state.song,'model_failed')
   if (!inPlayer(state)) status.textContent = message
@@ -826,11 +850,64 @@ function tick() {
 pauseStart.onclick = continueButton.onclick = togglePause
 el('#start-now').onclick = begin
 
+function startCountdown() {
+  dispatch({type:'camera'})
+  // Avoid concurrent hardware video decoders while drawing poses on the TV.
+  if (!tvMode || !phone?.active) clip.preload(state.song)
+  showPositionHint()
+  tick()
+}
+
+const phoneButton = el<HTMLButtonElement>('#phone-link')
+phoneButton.hidden = import.meta.env.MODE!=='phone' && location.protocol!=='https:'
+phoneButton.onclick = ()=>{
+  stopSample()
+  if (phone) return phone.toggle()
+  void loadPhone().then(({setupPhone})=>{
+    if (phone || home.hidden || document.querySelector('dialog[open]')) return
+    phone = setupPhone(phoneButton,{
+      connected() {
+        stopModel()
+        retryModel.hidden = true
+        if (!state.players) dispatch({type:'mode',players:1})
+      },
+      disconnected(active) {
+        if (tvMode) {
+          if (state.phase==='catalog') dispatch({type:'mode',players:0})
+          else previewOnReturn = true
+        }
+        if (active) {
+          event(state.song,'camera_lost')
+          watchOnly(UI.cameraLost)
+        }
+      },
+      frame(poses,width,height,capturedAt) {
+        if (state.phase!=='permission' && !hasCamera(state)) return
+        const active = scoring()
+        if (active && capturedAt<Math.max(roundStartedAt,clip.playingSince)) return
+        if (canvas.width!==width) canvas.width = width
+        if (canvas.height!==height) canvas.height = height
+        if (state.phase==='permission') startCountdown()
+        const delay = Math.max(0,performance.now()-capturedAt)/1000
+        const time = active ? Math.max(0,clip.currentTime-delay) : null
+        update(poses,time)
+      },
+    })
+    phone.toggle()
+  }).catch(()=>{ el('#library-note').textContent = UI.phoneUnavailable })
+}
+
 async function prepareCamera(id: number, resume = false) {
   if (!resume) {
-    if (!worker) preloadModel()
     unlockSound()
     el('#setup h2').textContent = state.players === 1 ? UI.stepIn : UI.frameBoth
+    if (phone?.connected) {
+      guide = new FramingGuide()
+      status.textContent = UI.phoneWaiting
+      phone.start(state.players)
+      return
+    }
+    if (!worker) preloadModel()
     status.textContent = UI.permission
   }
   const attempt = captureId
@@ -855,12 +932,7 @@ async function prepareCamera(id: number, resume = false) {
       if (!worker) return watchOnly(UI.noTracking)
       dispatch({type:'reconnect'})
       el('#track-warning').textContent = UI.scoreResumed
-    } else {
-      dispatch({type:'camera'})
-      clip.preload(state.song)
-      showPositionHint()
-      tick()
-    }
+    } else startCountdown()
     startCapture()
   } catch (error) {
     if (id !== state.session || attempt !== captureId) return
@@ -871,6 +943,7 @@ async function prepareCamera(id: number, resume = false) {
 
 function startSong(song: Song, preview = false) {
   dialog.close()
+  phone?.cancelPairing()
   if (workout && workout.queue.length>1 && restSource) {
     restVideo.preload = 'auto'
     if (!restVideo.src || restVideo.error) restVideo.src = restSource
@@ -879,7 +952,8 @@ function startSong(song: Song, preview = false) {
   el('#track-warning').textContent = ''
   if (!song.freestyle) void prepareTrack(state.session)
   if (state.phase === 'permission') {
-    playSetupSample(song)
+    if (tvMode && phone?.connected) stopSample()
+    else playSetupSample(song)
     void prepareCamera(state.session)
   } else openPlayer()
 }
@@ -914,7 +988,7 @@ reconnect.onclick = async () => {
 function begin() {
   if (state.phase !== 'countdown' && state.phase !== 'ready') return
   if (state.trackFailed) return watchOnly(UI.trackFailed)
-  if (!worker) return watchOnly(UI.noTracking)
+  if (!worker && !phone?.active) return watchOnly(UI.noTracking)
   dispatch({type:'play'})
   openPlayer()
 }
@@ -946,7 +1020,7 @@ function openPlayer() {
 }
 
 function enableScoring() {
-  if (state.players === modelPlayers && !state.round) dispatch({type:'score',time:clip.currentTime})
+  if ((state.players === modelPlayers || phone?.active) && !state.round) dispatch({type:'score',time:clip.currentTime})
 }
 
 function renderMeters(round?: Round) {
@@ -985,7 +1059,7 @@ function togglePause() {
   if (state.phase === 'countdown') return pauseCountdown()
   if (state.phase === 'ready') {
     dispatch({type:'resume'})
-    playSetupSample(state.song)
+    if (!tvMode || !phone?.active) playSetupSample(state.song)
     return tick()
   }
   if (!inPlayer(state)) return
@@ -999,7 +1073,7 @@ el('#pause').onclick = el('#resume').onclick = togglePause
 setupRemote(togglePause,leave)
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) {
-    if (state.phase === 'permission') playSetupSample(state.song)
+    if (state.phase === 'permission' && (!tvMode || !phone?.active)) playSetupSample(state.song)
     return
   }
   stopSample()
@@ -1011,7 +1085,7 @@ document.addEventListener('visibilitychange', () => {
   } else if (inPlayer(state) && (tvMode || !clip.paused)) pausePlayer()
 })
 window.addEventListener('keydown', e => {
-  if (document.querySelector('dialog[open]') || e.target instanceof HTMLSelectElement) return
+  if (e.defaultPrevented || document.querySelector('dialog[open]') || e.target instanceof HTMLSelectElement) return
   if (e.code === 'KeyD' && !e.repeat && !e.metaKey && !e.ctrlKey) {
     if (state.phase !== 'catalog') debugMode.click()
   }

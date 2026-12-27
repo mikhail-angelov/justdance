@@ -5,6 +5,7 @@
 !package-lock.json
 !songs.json
 !index.html
+!phone.html
 !src/**/*.ts
 !src/server/google*.html
 !src/**/*.css

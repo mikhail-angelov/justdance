@@ -33,6 +33,7 @@ export function playback(finish: () => void, failed: (message: string) => void, 
   let frame: HTMLIFrameElement | undefined
   let request = 0, deadline = 0, animation = 0
   let playing = false
+  let playingSince = 0
   let firstPlay: (()=>void) | undefined
   let offset = 0, position = 0, duration = 0
   let resumeAt = 0, advanced = false
@@ -172,7 +173,9 @@ export function playback(finish: () => void, failed: (message: string) => void, 
   }
   function watch() {
     if (!video.hidden && video.readyState >= 1) {
-      playing = !video.paused && video.readyState >= 3
+      const ready = !video.paused && video.readyState >= 3
+      if (ready && !playing) playingSince = performance.now()
+      playing = ready
       position = video.currentTime - offset
     } else if (player?.getCurrentTime && (playing || player.getPlayerState()===YT.PlayerState.PAUSED)) {
       position = player.getCurrentTime() - offset
@@ -218,6 +221,7 @@ export function playback(finish: () => void, failed: (message: string) => void, 
     })
   }
   function started() {
+    if (!playing) playingSince = performance.now()
     playing = true
     armTimeout()
     notice.textContent = ''
@@ -523,5 +527,6 @@ export function playback(finish: () => void, failed: (message: string) => void, 
     get currentTime(){ return Math.max(0,position) },
     get duration(){ return duration || Math.max(1,position) },
     get paused(){ return !playing || position<0 },
+    get playingSince(){ return playingSince },
   }
 }

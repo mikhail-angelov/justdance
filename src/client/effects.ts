@@ -1,3 +1,5 @@
+import { read } from './library'
+
 const canvas = document.querySelector<HTMLCanvasElement>('#sparks')!
 const toggle = document.querySelector<HTMLButtonElement>('#fx')!
 let audio: AudioContext | undefined
@@ -139,7 +141,7 @@ function sparkRenderer(gl: WebGLRenderingContext) {
 }
 
 function burst(kind:Burst,sources:HTMLElement[]) {
-  if (reducedMotion.matches) return
+  if (reducedMotion.matches || document.documentElement.matches('.tv.phone-connected')) return
   if (!animate) {
     const gl=canvas.getContext('webgl',{alpha:true,antialias:false})
     if (gl) animate=sparkRenderer(gl)
@@ -167,13 +169,15 @@ export function resultStars(panel:HTMLElement) {
 }
 
 export function unlockSound() {
-  if (toggle.getAttribute('aria-pressed')==='false' || !window.AudioContext) return
+  if (toggle.getAttribute('aria-checked')==='false' || !window.AudioContext) return
   audio ??= new AudioContext()
   void audio.resume()
 }
+toggle.setAttribute('aria-checked',String(read('move.rewardSound',true)))
 toggle.onclick=()=>{
-  const enabled=toggle.getAttribute('aria-pressed')!=='true'
-  toggle.setAttribute('aria-pressed',String(enabled))
+  const enabled=toggle.getAttribute('aria-checked')!=='true'
+  toggle.setAttribute('aria-checked',String(enabled))
+  try { localStorage.setItem('move.rewardSound',String(enabled)) } catch {}
   if (enabled) unlockSound()
   else void audio?.suspend()
 }

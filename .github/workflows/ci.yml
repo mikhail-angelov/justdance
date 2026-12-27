@@ -9,6 +9,21 @@ permissions:
   contents: read
 
 jobs:
+  android:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check Android TV build with a disposable debug key
+        run: |
+          export HOME="$RUNNER_TEMP"
+          mkdir -p "$HOME/.android"
+          keytool -genkeypair -keystore "$HOME/.android/debug.keystore" -storepass android \
+            -keypass android -alias androiddebugkey -keyalg RSA -dname "CN=Android Debug"
+          android-tv/build.sh site
+          android-tv/build.sh lab
+
   check:
     runs-on: ubuntu-latest
     steps:

@@ -49,6 +49,11 @@ export function serveSite(app: Express, env:NodeJS.ProcessEnv, assets:string) {
   const english = siteTemplate(env,true)
   const ruIndex = readFileSync(assets+'/index.html','utf8')
   const enIndex = readFileSync(assets+'/en/index.html','utf8')
+  app.get('/phone.html',(req,res)=>{
+    const en = domain && req.hostname.toLowerCase()===domain
+    res.set('Cache-Control','no-store').set('Content-Language',en ? 'en' : 'ru')
+    res.sendFile(en ? 'en/phone.html' : 'phone.html',{root:assets})
+  })
   for (const path of ['/',...Object.keys(guides),'/robots.txt','/sitemap.xml']) {
     const file = path==='/robots.txt' || path==='/sitemap.xml'
     const source = file ? readFileSync(assets+path,'utf8') : ''

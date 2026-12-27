@@ -60,11 +60,16 @@ function asset(file: string | URL) {
 
 export default defineConfig(({mode}) => {
   const english = mode === 'en'
-  const analytics = process.env.ANALYTICS_HTML?.trim()
+  const phone = mode === 'phone'
+  const analytics = phone ? undefined : process.env.ANALYTICS_HTML?.trim()
   const counter = analytics?.match(/\bym\(\s*['"]?(\d+)['"]?\s*,\s*['"]init['"]/)
   const labels = new Map(Object.entries(messages).map(([key,pair])=>[key,pair[english ? 1 : 0]]))
   return {
-    build: {outDir:english ? 'dist/en' : 'dist', copyPublicDir:!english},
+    build: {
+      outDir:phone ? 'local/phone/dist' : english ? 'dist/en' : 'dist',
+      copyPublicDir:!english,
+      rolldownOptions:{input:['index.html','phone.html']},
+    },
     // The pose worker is loaded separately from the main entry point.
     optimizeDeps: {include:['@mediapipe/tasks-vision']},
     define: {
@@ -107,8 +112,8 @@ export default defineConfig(({mode}) => {
       {
         name: 'analytics-html',
         apply: 'build',
-        transformIndexHtml(html) {
-          return analytics ? html.replace('<body>', () => `<body>\n${analytics}`) : html
+        transformIndexHtml(html,ctx) {
+          return analytics && ctx.path==='/index.html' ? html.replace('<body>', () => `<body>\n${analytics}`) : html
         },
       },
     ],

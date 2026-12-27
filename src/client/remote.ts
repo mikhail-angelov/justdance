@@ -1,7 +1,9 @@
 import { read } from './library'
 
 const detected = /\b(TV|AndroidTV|GoogleTV|SmartTV|TVBro|BRAVIA|MiTV|AFT\w+)\b/i.test(navigator.userAgent)
-export let tvMode = read('move.tv',detected)
+const tvApp = navigator.userAgent.endsWith(' AndroidTV MOVE')
+export let remoteEnabled = read('move.tv',detected)
+export let tvMode = tvApp || remoteEnabled
 
 const controls = 'button:enabled, select:enabled, a[href], summary, input:enabled, textarea:enabled'
 let lastChoice = ''
@@ -12,7 +14,7 @@ function focus(item: HTMLElement) {
 }
 
 export function focusCatalog() {
-  if (!tvMode || document.querySelector('dialog[open], #home :focus:not(.library)')) return
+  if (!remoteEnabled || document.querySelector('dialog[open], #home :focus:not(.library)')) return
   const cards = Array.from(document.querySelectorAll<HTMLElement>('#home [data-choice]'))
     .filter(card=>card.getClientRects().length)
   const previous = cards.find(card=>card.dataset.choice===lastChoice)
@@ -47,30 +49,45 @@ function move(root: HTMLElement, current: HTMLElement, key: string) {
   if (best) focus(best)
 }
 
-export function setTvMode(enabled: boolean) {
-  tvMode = enabled
+export function setRemoteEnabled(enabled: boolean) {
+  remoteEnabled = enabled
+  tvMode = tvApp || enabled
   document.documentElement.classList.toggle('tv',tvMode)
-  try { localStorage.setItem('move.tv',JSON.stringify(tvMode)) } catch {}
+  try { localStorage.setItem('move.tv',JSON.stringify(enabled)) } catch {}
 }
 
 export function setupRemote(togglePause: () => void, leave: () => void) {
   document.documentElement.classList.toggle('tv',tvMode)
+  const exit = document.querySelector<HTMLDialogElement>('#tv-exit')!
+  const [yes,no] = exit.querySelectorAll('button')
+  no.onclick = ()=>exit.close()
+  yes.onclick = ()=>{
+    exit.close()
+    if (history.length>1) history.back()
+    else window.close()
+  }
+  function back() {
+    const dialog = document.querySelector<HTMLDialogElement>('dialog[open]')
+    if (dialog) dialog.close()
+    else if (document.querySelector<HTMLElement>('#home')!.hidden) leave()
+    else exit.showModal()
+  }
   document.querySelector('#modal')!.addEventListener('close',()=>{
     if (!document.querySelector<HTMLElement>('#home')!.hidden) focusCatalog()
   })
   window.addEventListener('keydown',e=>{
-    if (!tvMode || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return
+    if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return
+    // Launch.java forwards Android Back even when remote navigation is disabled.
+    if (!remoteEnabled && !(tvApp && e.key==='BrowserBack')) return
     const active = document.activeElement
-    if (active instanceof HTMLTextAreaElement || active instanceof HTMLInputElement && active.type!=='checkbox') return
+    const editing = active instanceof HTMLTextAreaElement || active instanceof HTMLInputElement && active.type!=='checkbox'
+    if (editing && e.key!=='BrowserBack' && e.key!=='GoBack' && e.key!=='Escape') return
     const dialog = document.querySelector<HTMLDialogElement>('dialog[open]')
     const root = dialog ?? document.querySelector<HTMLElement>('#break:not([hidden])')
       ?? document.querySelector<HTMLElement>('body > :is(main,section):not([hidden])')!
-    if (e.key==='BrowserBack' || e.key==='GoBack' || e.key==='Backspace') {
-      if (root.id==='home') return
+    if (e.key==='BrowserBack' || e.key==='GoBack' || e.key==='Backspace' || e.key==='Escape') {
       e.preventDefault()
-      if (e.repeat) return
-      if (dialog) dialog.close()
-      else leave()
+      if (!e.repeat) back()
       return
     }
     const ok = e.key==='Enter' || e.key==='Select'

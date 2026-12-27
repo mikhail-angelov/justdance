@@ -4,7 +4,7 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
 
-COPY vite.config.ts tsconfig.json songs.json index.html ./
+COPY vite.config.ts tsconfig.json songs.json index.html phone.html ./
 COPY src ./src
 COPY public ./public
 # BuildKit ignores secret changes when looking up cached layers.

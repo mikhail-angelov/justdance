@@ -1,0 +1,68 @@
+* { box-sizing:border-box }
+[hidden] { display:none !important }
+body { margin:0; background:#171412; color:#fff8e9; font:16px/1.45 'Golos Text Variable',sans-serif }
+main { margin:auto; max-width:840px; min-height:100svh; padding:20px; display:grid; grid-template-rows:auto minmax(210px,1fr) auto; gap:18px }
+header { display:flex; align-items:center; justify-content:space-between; gap:1em; font-weight:700 }
+header b { color:#ff622b; font:38px/1 Anton,sans-serif; transform:skew(-10deg) rotate(-4deg) }
+#view { position:relative; display:grid; place-items:center; border-radius:24px; overflow:hidden; background:#302942 }
+#view video, #view canvas { width:100%; height:100%; position:absolute; object-fit:contain }
+video { transform:scaleX(-1) }
+#welcome { padding:24px; position:relative }
+.live #welcome { display:none }
+h1 { margin:0; font-size:clamp(30px,8vw,52px); line-height:1.06; letter-spacing:-.04em }
+strong { font-size:1.25em; color:#d3ff40 }
+p { margin:.75em 0; color:#f0e9df }
+section p { font-size:.86em; color:#c6c1bc }
+button { margin-top:.4em; font:inherit; font-weight:800; width:100%; background:#d3ff40; color:#171412; border:0; border-radius:99px; padding:16px }
+#stop { background:#fff8e9 }
+@media (orientation:landscape) {
+  main { grid-template-columns:1.5fr 1fr; grid-template-rows:auto 1fr; gap:12px; padding:12px }
+  header { grid-column:1/-1 }
+  header b { font-size:28px }
+  section { align-self:center }
+  #welcome { padding:12px }
+  h1 { font-size:26px }
+  section { min-width:0 }
+  strong { font-size:1.04em }
+  button { font-size:.9em; padding:10px 6px }
+  #view { border-radius:14px }
+}
+
+/* Keep the whole camera frame visible, including both players at the edges. */
+.live {
+  position:fixed; inset:0; display:block; min-height:0; max-width:none; padding:0;
+  background:#08080a; color:white;
+}
+.live header, .live section p { display:none }
+.live #view { height:100%; border-radius:0; background:none }
+.live section {
+  position:absolute; inset:0; align-self:stretch; display:grid; grid-template-columns:minmax(0,1fr) auto auto;
+  grid-template-rows:auto 1fr auto; align-items:center; gap:8px; pointer-events:none;
+  padding:max(14px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right))
+    max(14px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));
+  background:linear-gradient(#0008,transparent 28%,transparent 75%,#0007);
+  text-shadow:0 1px 3px #000; -webkit-text-stroke:2.5px #100e11; paint-order:stroke fill;
+}
+.live strong {
+  grid-area:1/1;
+  display:flex; align-items:center; gap:10px; font-size:clamp(17px,3vw,22px);
+  font-weight:800; line-height:1.15; color:white;
+}
+.live strong::before {
+  content:''; flex:none; width:10px; height:10px; border-radius:50%;
+  background:#d3ff40; box-shadow:0 0 0 2px #100e11;
+}
+#format { grid-area:3/1/4/-1; margin-right:154px; font-weight:700; font-size:14px; line-height:1.2 }
+.live button {
+  pointer-events:auto; margin:0; width:auto; min-height:48px; display:flex; justify-self:end;
+  align-items:center; justify-content:center; color:white; background:#100e11b8;
+  border:1px solid #fff7; font-size:14px; text-shadow:inherit;
+}
+#fullscreen, #light { width:48px; padding:0 }
+#light { grid-area:1/2 }
+#light[aria-pressed=true] { color:#171412; background:#d3ff40; border-color:#171412 }
+#fullscreen { grid-area:1/3 }
+.live #stop { grid-area:3/1/4/-1; padding:0 14px; gap:9px }
+.live #stop::before {
+  content:''; width:13px; height:13px; background:#ff654d; border-radius:3px;
+}
