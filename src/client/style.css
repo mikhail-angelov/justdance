@@ -20,6 +20,14 @@ button:hover:enabled { transform: translateY(-3px) }
 button:active:enabled { transform: translateY(2px) }
 button:disabled { opacity: .48; cursor: default }
 button:focus-visible,input:focus-visible,textarea:focus-visible { outline: 4px solid #1856ff; outline-offset: 4px }
+.tv-mode { display:inline-flex; align-items:center; gap:.5em; font-weight:750; cursor:pointer }
+.tv-mode input { width:1.25em; height:1.25em; accent-color:var(--ink) }
+html.tv header { position:static }
+html.tv #import,html.tv #sort option[value=mine] { display:none }
+html.tv body :is(button,select,a,summary,input,textarea):focus {
+  outline:5px solid var(--lime); outline-offset:3px; box-shadow:0 0 0 10px var(--ink);
+  scroll-margin:16px;
+}
 .lucide { width: 1.24em; height: 1.24em; stroke-width: 2.4 }
 #home,#setup {
   position: relative; min-height: 100svh; overflow: hidden; isolation: isolate;

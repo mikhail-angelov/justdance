@@ -4,10 +4,11 @@ import '@fontsource-variable/golos-text'
 import './style.css'
 import { createElement, createIcons, Music2, Plus, LockKeyhole, ScanLine, PersonStanding, Video, Trophy, CircleHelp, MessageCircle, Maximize, Minimize, Volume2, VolumeX, UserRound, UsersRound, Play, CirclePlay, Pause, X } from 'lucide'
 import { playback } from './playback'
+import { setupRemote, setTvMode, tvMode } from './remote'
 import { catalog, renderCatalog, playSetupSample, stopSample, showFitness, trackHash } from './catalog'
 import { clock, restSeconds, Workout } from './fitness'
 import { showHall, showPlaces } from './hall'
-import { assetOrigin, songs, loadTrack, read, post } from './library'
+import { assetOrigin, songs, loadTrack, read, post, useServerCatalog } from './library'
 import { event, openReferral, reportProgress } from './metrics'
 import { unlockSound, celebrate, countdownBurst, resultStars, stopEffects } from './effects'
 import './admin'
@@ -64,7 +65,7 @@ let guide = new FramingGuide()
 
 let state: State = {
   ...initialSession, phase:'catalog', session:0, song:songs[0],
-  players:read<number>('move.players',1) === 2 ? 2 : 1,
+  players:tvMode ? 0 : read<number>('move.players',1) === 2 ? 2 : 1,
   debug:false, camera:read('move.debug-camera',true), reference:read('move.debug-reference',true),
 }
 
@@ -116,7 +117,8 @@ function renderState() {
   countdown.hidden = pauseStart.hidden = phase !== 'countdown'
   continueButton.hidden = phase !== 'ready'
   pause.hidden = !paused || phase === 'rest'
-  el('#pause').hidden = phase !== 'dance' && interruptedAt === null
+  if (tvMode && !pause.hidden && !pause.contains(document.activeElement)) el('#resume').focus()
+  el('#pause').hidden = !tvMode && phase !== 'dance' && interruptedAt === null
   el('#bar').hidden = meters.hidden = phase !== 'dance'
   reconnect.hidden = phase !== 'preview' || interruptedAt === null || state.trackFailed || !worker
   join.hidden = phase !== 'preview' || !!history.state?.fromMenu || interruptedAt !== null || state.trackFailed
@@ -202,7 +204,7 @@ function setupGuide() {
     library.scrollIntoView()
   }
   if (!location.hash) {
-    dispatch({type:'mode',players:duo ? 2 : 1})
+    if (!tvMode) dispatch({type:'mode',players:duo ? 2 : 1})
     showFitness(!duo)
   }
   for (const id of ['guide-play','guide-watch']) {
@@ -265,6 +267,14 @@ function show(title: string, results = false) {
 el('#help').onclick = () => {
   show(UI.help)
   content.append(el<HTMLTemplateElement>('#instructions').content.cloneNode(true),el('.guide-links').cloneNode(true))
+  const remote = el<HTMLInputElement>('#tv-mode')
+  remote.checked = tvMode
+  remote.onchange = () => {
+    setTvMode(remote.checked)
+    if (tvMode) mode(0)
+    useServerCatalog(tvMode)
+    renderCatalog()
+  }
 }
 const support = el<HTMLDialogElement>('#support-dialog')
 const supportForm = support.querySelector('form')!
@@ -931,6 +941,8 @@ function openPlayer() {
     event(state.song,state.started ? 'start' : 'preview')
     enableScoring()
   })
+  // The catalog or camera request may finish after visibilitychange.
+  if (tvMode && document.hidden) pausePlayer()
 }
 
 function enableScoring() {
@@ -959,6 +971,11 @@ function renderMeters(round?: Round) {
   }
 }
 
+function pausePlayer() {
+  dispatch({type:'pause'})
+  clip.pause()
+}
+
 function togglePause() {
   if (state.phase==='rest') {
     clearTimeout(timer)
@@ -975,19 +992,23 @@ function togglePause() {
   if (state.paused) {
     dispatch({type:'resume'})
     clip.play()
-  } else if (!clip.paused) {
-    dispatch({type:'pause'})
-    clip.pause()
-  }
+  } else if (!clip.paused) pausePlayer()
+  else if (tvMode) clip.play()
 }
 el('#pause').onclick = el('#resume').onclick = togglePause
+setupRemote(togglePause,leave)
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) {
     if (state.phase === 'permission') playSetupSample(state.song)
     return
   }
   stopSample()
-  if (state.phase === 'countdown' || ((state.phase==='rest' || inPlayer(state)) && !state.paused)) togglePause()
+  if (state.phase === 'countdown') return pauseCountdown()
+  if (state.paused) return
+  if (state.phase === 'rest') {
+    clearTimeout(timer)
+    dispatch({type:'pause'})
+  } else if (inPlayer(state) && (tvMode || !clip.paused)) pausePlayer()
 })
 window.addEventListener('keydown', e => {
   if (document.querySelector('dialog[open]') || e.target instanceof HTMLSelectElement) return

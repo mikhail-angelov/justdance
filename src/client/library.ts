@@ -18,7 +18,12 @@ export function trackAsset(song: Song, ext: 'jpg' | 'json') {
 }
 
 const bundled = presets.map(song=>({...song,video:assetOrigin ? undefined : '/videos/'+song.id+'.mp4'}))
-export const songs: Song[] = [...bundled]
+const allSongs: Song[] = [...bundled]
+export let songs = allSongs
+
+export function useServerCatalog(enabled: boolean) {
+  songs = enabled ? allSongs.filter(song=>!song.personal && !song.device && (song.r2?.video || song.video)) : allSongs
+}
 export const popularity: Record<string,number> = {}
 const localKey = 'move.mySongs'
 export function read<T>(key: string, fallback: T): T {
@@ -139,7 +144,7 @@ export async function refresh() {
   for (const song of mine.filter(s=>s.pending)) void submit(song).catch(()=>{})
   const personal = mine.filter(m=>!shared.some(s=>
     s.id===m.id || (m.youtube && m.youtube===s.youtube) || (m.rutube && m.rutube===s.rutube)))
-  songs.splice(0,songs.length,...personal,...shared)
+  allSongs.splice(0,allSongs.length,...personal,...shared)
   return issue
 }
 

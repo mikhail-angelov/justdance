@@ -1,10 +1,11 @@
 import type { Song } from '../types'
-import { suggestTitle, songs, refresh, lastPlay, popularity, addSong, removeSong } from './library'
+import { suggestTitle, songs, refresh, lastPlay, popularity, addSong, removeSong, useServerCatalog } from './library'
 import { createIcons, Play, Trash2, Dumbbell, Shuffle, Share2 } from 'lucide'
 import { clock, plan, Workout } from './fitness'
 import { songCover, visibleCovers } from './covers'
 import { scoreBadge, restoreBadges } from './hall'
 import { event, shareLink } from './metrics'
+import { focusCatalog, tvMode } from './remote'
 const sound = document.querySelector<HTMLButtonElement>('#sound')!
 const previews = new Map<string, HTMLVideoElement>()
 let active: HTMLVideoElement | undefined
@@ -147,6 +148,7 @@ function renderDurations() {
     const workout = new Workout(plan(songs,minutes))
     const button = document.createElement('button')
     button.disabled = !workout.queue.length
+    if (!button.disabled) button.dataset.choice = 'workout-'+minutes
     button.innerHTML = `<i data-lucide="shuffle"></i><b>${minutes}</b> ${UI.minutes}<small></small>`
     if (!button.disabled) {
       button.querySelector('small')!.textContent = `♪ ${workout.queue.length} · ${clock(workout.duration)}`
@@ -160,6 +162,7 @@ function renderDurations() {
 
 export function renderCatalog() {
   stopSample()
+  if (tvMode && sort.value==='mine') sort.value = 'all'
   visibleCovers.disconnect()
   previews.clear()
   grid.replaceChildren()
@@ -174,11 +177,12 @@ export function renderCatalog() {
     wrap.className = 'tile'
     const card = document.createElement('button')
     card.className = 'card'
+    card.dataset.choice = song.id
     card.innerHTML = `
       <span class="difficulty"></span>
       <span class="clip-info">
-        ${song.youtube ? '<span class="youtube" role="img" aria-label="YouTube" title="YouTube"></span>' : ''}
-        ${song.rutube ? '<span class="rutube" role="img" aria-label="Rutube" title="Rutube"></span>' : ''}
+        ${!tvMode && song.youtube ? '<span class="youtube" role="img" aria-label="YouTube" title="YouTube"></span>' : ''}
+        ${!tvMode && song.rutube ? '<span class="rutube" role="img" aria-label="Rutube" title="Rutube"></span>' : ''}
         <span class="duration"></span>
       </span>
       <span class="details"><b></b><span></span></span>
@@ -246,8 +250,12 @@ export function renderCatalog() {
     wrap.prepend(card)
     grid.append(wrap)
   }
-  if (!items.length) grid.insertAdjacentHTML('beforeend',`<p class="empty">${activeFitness && !level.value && sort.value==='all' ? UI.noPrograms : UI.empty}</p>`)
+  if (!items.length) {
+    const empty = activeFitness && !level.value && sort.value==='all' ? UI.noPrograms : UI.empty
+    grid.insertAdjacentHTML('beforeend',`<p class="empty">${tvMode ? UI.noServerTracks : empty}</p>`)
+  }
   createIcons({icons:{Play,Trash2,Share2}, root:grid})
+  focusCatalog()
 }
 
 const titleInput = form.querySelector<HTMLInputElement>('[name=title]')!
@@ -352,6 +360,7 @@ export function catalog(launch: (song: Song) => void, start: (workout: Workout) 
   document.addEventListener('keydown',restorePreviewSound)
   async function reload() {
     note.textContent = await refresh()
+    useServerCatalog(tvMode)
     restoreBadges()
   }
   window.addEventListener('catalogchange',()=>reload().then(renderCatalog))

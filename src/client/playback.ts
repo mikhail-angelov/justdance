@@ -1,6 +1,7 @@
 import type HlsPlayer from 'hls.js/light'
 import type { Song } from '../types'
 import { reportMedia } from './metrics'
+import { tvMode } from './remote'
 import { get } from 'idb-keyval'
 import { loadAPI, rutubeFrame, rutubeMessage, sendRutube, rutube } from './sources'
 
@@ -78,7 +79,7 @@ export function playback(finish: () => void, failed: (message: string) => void, 
   })
 
   function summary() {
-    return providers.map(p=>{
+    return (tvMode ? [UI.server] : providers).map(p=>{
       let state = errors.get(p)
       if (!available.includes(p)) state = p===UI.server ? UI.noCatalogFile : UI.noLink
       else if (!state && current===p) state = advanced ? UI.playing : UI.connecting
@@ -137,6 +138,11 @@ export function playback(finish: () => void, failed: (message: string) => void, 
     report.hidden = true
   }
   function fallback(reason:string, retry=false) {
+    // A pending HLS or metadata request can fail after the TV app was hidden.
+    if (tvMode && pausedByUser) {
+      pending ??= current
+      return
+    }
     const time = advanced ? Math.max(position,0) : resumeAt
     if (current===UI.server && fileIndex+1 < files.length) {
       void start(current,time,fileIndex+1)
@@ -189,6 +195,9 @@ export function playback(finish: () => void, failed: (message: string) => void, 
     document.getElementById('bar')!.style.transform = 'scaleX(' + progress + ')'
     animation = requestAnimationFrame(watch)
   }
+  function syncControls() {
+    if (!video.hidden) video.controls = !tvMode && !isDance()
+  }
   function play() {
     pausedByUser = false
     if (pending) {
@@ -203,8 +212,8 @@ export function playback(finish: () => void, failed: (message: string) => void, 
       if (request!==id || pausedByUser || error.name==='AbortError' || video.error) return
       if (error.name === 'NotAllowedError') {
         clearTimeout(deadline)
-        video.controls = true
-        notice.textContent = UI.pressPlay
+        video.controls = !tvMode
+        notice.textContent = tvMode ? UI.pressOk : UI.pressPlay
       } else fallback(UI.playerErrorOpen+error.name+')')
     })
   }
@@ -258,7 +267,7 @@ export function playback(finish: () => void, failed: (message: string) => void, 
 
   function prepare(next:Song) {
     dispose()
-    files = next.r2 ? [next.r2.video] : [next.video,next.local].filter((url): url is string => !!url)
+    files = next.r2 ? [next.r2.video] : [next.video, tvMode ? undefined : next.local].filter((url): url is string => !!url)
     // A worker controlling the page may never handle this particular media request.
     const hash = next.r2?.video.match(/[?&]v=\d+-([a-f0-9]{32})(?:&|$)/)?.[1]
     if (hash) files.push('/api/r2/'+hash)
@@ -358,7 +367,7 @@ export function playback(finish: () => void, failed: (message: string) => void, 
     armTimeout()
     watch()
     if (file) {
-      video.controls=!isDance()
+      syncControls()
       video.onpause=()=>{ if (advanced && !video.error) clearTimeout(deadline) }
       video.onplay=()=>armTimeout()
       const ready=()=>{
@@ -476,7 +485,7 @@ export function playback(finish: () => void, failed: (message: string) => void, 
     available=[]
     errors.clear()
     report.open = false
-    if (song.device) {
+    if (!tvMode && song.device) {
       const file = await get<Blob>('video:'+song.id).catch(()=>undefined)
       if (id!==request) return
       if (!file) return failed(UI.deviceError)
@@ -484,13 +493,13 @@ export function playback(finish: () => void, failed: (message: string) => void, 
       files = [deviceUrl]
     }
     if (files.length) available.push(UI.server)
-    if (song.youtube) available.push('YouTube')
-    if (song.rutube) available.push('Rutube')
+    if (!tvMode && song.youtube) available.push('YouTube')
+    if (!tvMode && song.rutube) available.push('Rutube')
     if (!available.length) return failed(UI.noSources+summary())
     for (const button of buttons) button.hidden = !available.some(p=>p===button.textContent)
     highlight()
     source.hidden = !!song.device
-    if (!files.length && song.youtube && song.rutube) {
+    if (!files.length && available.length===2) {
       notice.textContent=UI.checkingVideo
       // Probe in this browser. Reachability alone doesn't guarantee an embeddable video.
       const probe = (url:string) => fetch(url,{mode:'no-cors',credentials:'omit',cache:'no-store',
@@ -502,10 +511,7 @@ export function playback(finish: () => void, failed: (message: string) => void, 
     start(available[0],0,fileIndex)
   }
   return {
-    open,close:dispose,play,preload,
-    syncControls() {
-      if (!video.hidden) video.controls=!isDance()
-    },
+    open,close:dispose,play,preload,syncControls,
     pause() {
       pausedByUser = true
       clearTimeout(deadline)
