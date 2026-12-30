@@ -23,6 +23,10 @@ export function focusCatalog() {
 
 // Use the rendered rows so navigation follows the responsive grid at any TV resolution.
 function move(root: HTMLElement, current: HTMLElement, key: string) {
+  if (current.id==='phone-link' && key==='ArrowDown') {
+    const first = root.querySelector<HTMLElement>('#songs .card')
+    if (first) return focus(first)
+  }
   const horizontal = key==='ArrowLeft' || key==='ArrowRight'
   const sign = key==='ArrowLeft' || key==='ArrowUp' ? -1 : 1
   const from = current.getBoundingClientRect()
@@ -58,6 +62,8 @@ export function setRemoteEnabled(enabled: boolean) {
 
 export function setupRemote(togglePause: () => void, leave: () => void) {
   document.documentElement.classList.toggle('tv',tvMode)
+  const phone = document.querySelector<HTMLElement>('#phone-link')!
+  if (remoteEnabled && !phone.hidden) focus(phone)
   const exit = document.querySelector<HTMLDialogElement>('#tv-exit')!
   const [yes,no] = exit.querySelectorAll('button')
   no.onclick = ()=>exit.close()
@@ -112,4 +118,5 @@ export function setupRemote(togglePause: () => void, leave: () => void) {
       current.click()
     } else move(root,current,e.key)
   })
+  document.documentElement.dataset.moveReady = 'true'
 }

@@ -21,6 +21,7 @@ jobs:
           mkdir -p "$HOME/.android"
           keytool -genkeypair -keystore "$HOME/.android/debug.keystore" -storepass android \
             -keypass android -alias androiddebugkey -keyalg RSA -dname "CN=Android Debug"
+          android-tv/build.sh check
           android-tv/build.sh site
           android-tv/build.sh lab
 
@@ -36,6 +37,11 @@ jobs:
           cache: npm
       - run: cp .env.example .env && docker compose config --quiet
       - run: npm ci
+      - run: npm run lint
       - run: npm test
+      - name: Check TV controls in Chrome
+        run: |
+          npm install --prefix "$HOME/.local/share/playwright" --no-save playwright@1.64.0
+          npm run test:tv
       - run: npm audit --audit-level=high
       - run: make build

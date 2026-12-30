@@ -1,5 +1,4 @@
 import type {HighScore, Song, Standings} from '../types.ts'
-import type {Database} from './database.ts'
 
 const names = `Alina Anya Arina Alyona Alla Alisa Asya Angelina Anastasia Alexandra
 Dasha Dina Diana Eva Elizaveta Galya Inna Ira Katya Karina
@@ -38,8 +37,8 @@ function opponents(song:Song, count:number) {
   })
 }
 
-type Saved = ReturnType<Database['highScores']>[number]
-export function board(song:Song, records:Saved[], players:(Buffer|null)[]) {
+export type SavedScore = {song:string,player:Uint8Array,name:string,points:number}
+export function board(song:Song, records:SavedScore[], players:(Buffer|null)[]) {
   const rows:HighScore[] = records.map(({name,points,player})=>{
     const slot = players.findIndex(key=>key?.equals(player))
     return slot < 0 ? {name,points} : {name,points,slot}

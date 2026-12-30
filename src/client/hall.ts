@@ -1,16 +1,16 @@
 import type {HighScore, Song, Standings} from '../types'
 import type {Result} from './round'
+import {isPublished, standing, type Board} from './standings'
 import {songCover} from './covers'
-import {post, read, songs} from './library'
+import {ApiError, post, read, songs} from './library'
 
-type Board = {rows:HighScore[], summary:Standings, pending:number[]}
 type Profile = {key?:string, name?:string}
 const profileKey = (slot:number) => 'move.dancer.'+slot
 const profiles = [0,1].map(slot=>read<Profile>(profileKey(slot),{}))
 const keys = () => profiles.map(profile=>profile.key)
-const standings = new Map<string,Standings>()
+const standings = new Map<string,{request:number,summary:Standings}>()
+let nextRequest = 0
 const personalKey = (id:string, slot:number) => 'move.best.'+id+'.'+slot
-const entryKey = (id:string,slot:number) => 'move.entry.'+id+'.'+slot
 const format = (n:number) => n.toLocaleString(UI.lang)
 const gap = (n:number) => UI.gap.replace('{points}',format(n))
 const place = (rank:number,total:number) => UI.place.replace('{rank}',format(rank)).replace('{total}',format(total))
@@ -24,7 +24,7 @@ function button(label:string, action:()=>void) {
 }
 
 function badge(id:string) {
-  const summary = standings.get(id)
+  const summary = standings.get(id)?.summary
   if (!summary) return ''
   const {bestRank,cutoff,total} = summary
   if (bestRank===1) return '👑 '+UI.champion
@@ -54,22 +54,25 @@ export function restoreBadges() {
   }
 }
 
-async function refreshStandings() {
-  const response = await post('scores/board',{keys:keys()})
-  const data:Record<string,Standings> = await response.json()
-  for (const [id,summary] of Object.entries(data)) standings.set(id,summary)
-  updateBadges()
+function remember(request:number,id:string,summary:Standings) {
+  if ((standings.get(id)?.request ?? 0)<request) standings.set(id,{request,summary})
 }
 
-function remember(id:string, board:Board) {
-  standings.set(id,board.summary)
+async function refreshStandings() {
+  const request = ++nextRequest
+  const response = await post('scores/board',{keys:keys()})
+  const data:Record<string,Standings> = await response.json()
+  for (const [id,summary] of Object.entries(data)) remember(request,id,summary)
   updateBadges()
-  return board
 }
 
 async function loadBoard(id:string) {
+  const request = ++nextRequest
   const response = await post('scores/board',{id,keys:keys()})
-  return remember(id,await response.json())
+  const board:Board = await response.json()
+  remember(request,id,board.summary)
+  updateBadges()
+  return board
 }
 
 function unavailable(root:HTMLElement, retry:()=>void) {
@@ -106,12 +109,11 @@ export async function showHall(root:HTMLElement, play:(song:Song)=>void, selecte
       const start = button(UI.beatScore,()=>play(selected))
       start.className = 'primary'
       panel.replaceChildren(button('← '+UI.hall,back),title,start)
-      for (const [slot,points] of pending.entries()) {
-        const entry = read<HighScore|null>(entryKey(selected.id,slot),null)
-        if (!entry || !points || entry.points!==points) continue
+      for (const entry of pending) {
+        if (!entry) continue
         const own = document.createElement('small')
         own.className = 'playback-tip'
-        own.textContent = UI.scorePending+' · '+entry.name+' · '+format(points)+UI.pts
+        own.textContent = UI.scorePending+' · '+entry.name+' · '+format(entry.points)+UI.pts
         panel.append(own)
       }
       const list = document.createElement('ol')
@@ -132,7 +134,7 @@ export async function showHall(root:HTMLElement, play:(song:Song)=>void, selecte
       await refreshStandings()
       panel.replaceChildren()
       for (const song of songs) {
-        const summary = standings.get(song.id)
+        const summary = standings.get(song.id)?.summary
         if (!summary || song.personal) continue
         const row = button('',()=>showHall(root,play,song))
         row.className = 'hall-song'
@@ -151,6 +153,27 @@ export async function showHall(root:HTMLElement, play:(song:Song)=>void, selecte
     if (panel.isConnected) root.closest('dialog')!.scrollTop = 0
   } catch {
     unavailable(panel,()=>showHall(root,play,selected))
+  }
+}
+
+async function sendScore(id:string,slot:number,entry:{name:string,points:number}) {
+  try {
+    const response = await post('scores',{id,keys:keys(),slot,...entry})
+    if (response.status===202) return 'queued'
+    void loadBoard(id).catch(()=>{})
+    return 'published'
+  } catch (error) {
+    // The server may have committed the score before the response was lost.
+    if (error instanceof TypeError || (error instanceof ApiError && (error.status===409 || error.status>=500))) {
+      const current = await loadBoard(id).catch(()=>null)
+      if (!current) return 'unknown'
+      if (isPublished(current,{slot,...entry})) return 'published'
+      const waiting = current.pending[slot]
+      if (waiting?.name===entry.name && waiting.points===entry.points) return 'queued'
+      if (error instanceof ApiError && error.code==='scoreChanged') return 'rejected'
+      return 'unknown'
+    }
+    throw error
   }
 }
 
@@ -189,6 +212,11 @@ function publication(song:Song, slot:number, points:number) {
     catch { return false }
     return true
   }
+  name.onkeydown = e=>{
+    if (e.isComposing || (e.key!=='Enter' && e.key!=='Select')) return
+    e.preventDefault()
+    if (!e.repeat) submit.focus()
+  }
   form.append(edit,name,status,submit,skip)
   form.onsubmit = async e=>{
     e.preventDefault()
@@ -201,36 +229,25 @@ function publication(song:Song, slot:number, points:number) {
     try {
       profile.key ??= crypto.randomUUID()
       const entry = {name:name.value.trim(),points}
-      let saved = saveName()
-      try { localStorage.setItem(entryKey(song.id,slot),JSON.stringify(entry)) }
-      catch { saved = false }
-      await post('scores',{id:song.id,keys:keys(),slot,...entry})
-      form.replaceChildren(entry.name+' · '+UI.scoreSent+(saved ? '' : ' '+UI.nameStorage))
+      const saved = saveName()
+      const result = await sendScore(song.id,slot,entry)
+      if (result==='unknown') throw Error(UI.scoreUnavailable)
+      if (result==='rejected') return form.replaceChildren(UI.scoreChanged)
+      const message = result==='published' ? UI.scorePublished : UI.scoreSent
+      form.replaceChildren(entry.name+' · '+message+(saved ? '' : ' '+UI.nameStorage))
     } catch (error) {
       status.textContent = (error as Error).message
-      if (status.textContent===UI.scoreChanged) {
-        form.replaceChildren(status)
-        return
-      }
       submit.disabled = skip.disabled = name.readOnly = edit.disabled = false
     }
   }
   return form
 }
 
-type Dancer = Pick<Result,'name'|'points'> & {slot:number, previous:number}
-
-function standing({slot,points,previous}:Dancer,{rows,summary,pending}:Board) {
-  const others = rows.filter(row=>row.slot!==slot)
-  const rank = (score:number)=>1+others.filter(row=>row.points>=score).length
-  const own = rows.findIndex(row=>row.slot===slot)
-  const already = own>=0 && rows[own].points>=points
-  const position = already && rows[own].points===points ? own+1 : rank(points)
-  const total = own<0 && !rows.some(row=>row.virtual) ? summary.total+1 : Math.max(summary.total,position)
-  const climb = previous && points>previous && rank(previous)>position
-    ? UI.climb.replace('{from}',format(rank(previous))).replace('{to}',format(position))+' ' : ''
-  const waiting = pending[slot]>=points && pending[slot]>0
-  const eligible = !already && !waiting && points>=summary.cutoff && points>=previous
+function describePlace(dancer:{points:number,slot:number,previous:number},board:Board) {
+  const {points,previous} = dancer
+  const {summary} = board
+  const {position,total,climbedFrom,waiting,already,eligible} = standing(dancer,board)
+  const climb = climbedFrom ? UI.climb.replace('{from}',format(climbedFrom)).replace('{to}',format(position))+' ' : ''
   const hint = waiting ? UI.scorePending : already ? UI.alreadyBest : points<summary.cutoff ? gap(summary.cutoff-points)
     : points<previous ? UI.belowBest.replace('{points}',format(previous)) : '🏆 '+UI.topTen
   return {position:place(position,total),eligible,hint:climb+hint}
@@ -265,7 +282,7 @@ export async function showPlaces(root:HTMLElement,song:Song,results:(Result & {s
         const hint = document.createElement('small')
         card.append(title,hint)
         panel.append(card)
-        const {position,eligible,hint:message} = standing(dancer,initial)
+        const {position,eligible,hint:message} = describePlace(dancer,initial)
         title.textContent = (results.length>1 ? dancer.name+' · ' : '') + position
         hint.textContent = message
         if (eligible) {

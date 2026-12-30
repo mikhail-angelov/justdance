@@ -193,19 +193,18 @@ dialog p,.privacy { font-size: .86em }
 }
 .leaders b { text-align:center }
 .leaders li.mine { background:var(--lime); border-radius:.55em }
-.places { margin-top:1em }
+.places { gap:.45em }
 .places > div { position:relative; background:#f4eadc; padding:.85em; border-radius:1em; gap:.2em }
 .places > div > i { position:absolute; top:0; width:.32em; height:.6em; pointer-events:none }
 .places > div:has(.publish) { background:#f0facb }
 .places > div > strong { font-size:1.12em }
 .places > button,.hall > button:first-of-type:not(.hall-song) { text-decoration:underline; padding:.45em 0 }
-.publish { grid-template-columns:minmax(0,1fr) auto; align-items:center; margin-top:.4em; gap:.6em }
+.publish { grid-template-columns:minmax(0,1fr) auto; align-items:center; margin-top:.4em; gap:.7em }
 .publish input,.publish small,.publish button:first-child { grid-column:1/-1 }
 .publish input { width:100%; padding:.6em; border:2px solid; border-radius:.6em; background:var(--paper) }
 .publish button:first-child { justify-self:start; overflow-wrap:anywhere }
 .publish button:last-child { font-size:.86em }
 @media (max-width:420px) {
-  .publish { grid-template-columns:1fr }
   .score-tabs button { font-size:.8em }
 }
 .row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; border-top: 2px solid; padding: .75em 0 }
@@ -438,6 +437,42 @@ dialog .stars { margin-block: .45em .7em }
   border-radius:2em; background:var(--ink); padding:.3em .85em;
 }
 .result-rating .stars { margin:0; box-shadow:none; font-size:1.28em }
+#modal.results[open] {
+  display:grid; grid-template-columns:1fr auto; align-items:center; gap:1em;
+  width:min(94vw,46em); max-height:94svh; padding:1.4em; font-size:clamp(14px,2.65svh,22px);
+}
+.results h2,.results #content { grid-column:1/-1 }
+.results h2 { font-size:1.7em; padding-right:2em }
+.results #content { margin:0; line-height:1.25 }
+.results #content:has(.places) { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:1em }
+.results #again { margin:0; justify-self:start; font-size:1.05em; padding:.65em 1.2em }
+#modal.results .sponsor { margin:0; padding:0; border:0 }
+.results .places > button { padding:.2em }
+.results .row { padding:.3em 0; gap:.15em }
+@media (min-width:620px) {
+  .results #content:has(.places) .result-score {
+    aspect-ratio:auto; min-height:10em; max-height:none;
+  }
+  .results .row ~ .places { grid-column:1/-1; grid-template-columns:repeat(2,minmax(0,1fr)); column-gap:1em }
+  .results .places > :is(small,button) { grid-column:1/-1 }
+}
+@media (max-width:619px) {
+  #modal.results[open] { width:min(94vw,30em) }
+  .results .result-score { min-height:0; height:clamp(95px,18svh,180px); aspect-ratio:auto }
+  .results .result-score strong { font-size:min(14cqw,6svh) }
+  .results .result-score,.results .places { grid-column:1/-1 }
+}
+@media (max-height:470px), (max-width:619px) {
+  #modal.results[open] { gap:.65em; padding:1em; font-size:clamp(13px,2svh,16px) }
+  .results #close { top:.75em; right:.75em; font-size:.9em }
+  .results #content:has(.places) { row-gap:.3em }
+  .results .row { padding:.15em 0; gap:.1em }
+  .results .row span { width:auto }
+  .results .places { gap:.3em }
+  .results .places > div { padding:.65em; gap:.1em }
+  .results .publish { margin-top:.25em; gap:.4em .85em }
+  .results .publish input,.results .publish .primary { padding-block:.4em }
+}
 @media (prefers-reduced-motion:no-preference) {
   .result-score strong { animation:score-pop .55s cubic-bezier(.2,1.55,.42,1) both }
   .result-rating .stars::before { animation:light-stars .72s .25s ease-out both }

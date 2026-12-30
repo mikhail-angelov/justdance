@@ -99,7 +99,8 @@ function dispatch(action: Action) {
     if (state.paused) restPausedAt = performance.now()
     else restEndsAt += performance.now() - restPausedAt
   }
-  if (state.phase!==previous.phase || state.paused!==previous.paused) {
+  const phaseChanged = state.phase!==previous.phase || state.paused!==previous.paused
+  if (phaseChanged) {
     if (state.phase==='rest' && !state.paused) void playRest()
     else if (previous.phase==='rest') restVideo.pause()
   }
@@ -109,6 +110,11 @@ function dispatch(action: Action) {
   }
   if (action.type === 'framing') return renderFraming()
   if (action.type !== 'tick') renderState()
+  if (tvMode && phaseChanged) {
+    if (state.phase==='countdown') el('#start-now').focus()
+    if (state.phase==='ready') continueButton.focus()
+    if (inPlayer(state)) el(state.paused ? '#resume' : '#pause').focus()
+  }
 }
 
 function renderState() {
@@ -126,7 +132,6 @@ function renderState() {
   countdown.hidden = pauseStart.hidden = phase !== 'countdown'
   continueButton.hidden = phase !== 'ready'
   pause.hidden = !paused || phase === 'rest'
-  if (tvMode && !pause.hidden && !pause.contains(document.activeElement)) el('#resume').focus()
   el('#pause').hidden = !tvMode && phase !== 'dance' && interruptedAt === null
   el('#bar').hidden = meters.hidden = phase !== 'dance'
   reconnect.hidden = phase !== 'preview' || interruptedAt === null || state.trackFailed || !worker
@@ -270,8 +275,10 @@ function show(title: string, results = false) {
   stopSample()
   el('#modal h2').textContent = title
   content.replaceChildren()
+  dialog.classList.toggle('results',results)
   el('#again').hidden = !results
   dialog.showModal()
+  if (results) el('#again').focus({preventScroll:true})
 }
 el('#settings').onclick = ()=>{
   stopSample()

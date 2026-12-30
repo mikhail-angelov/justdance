@@ -7,7 +7,7 @@ import { cacheStatic, serveVideo } from './video.ts'
 import { rateLimit } from 'express-rate-limit'
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import { join } from 'node:path'
-import { board, flaggedName, validName } from './scores.ts'
+import { board, flaggedName, validName, type SavedScore } from './scores.ts'
 
 declare module 'express-serve-static-core' {
   interface Request {
@@ -156,7 +156,7 @@ export function createApi({db,catalog,r2,paths,password,production,domains}: Dep
   })
   api.use('/scores',limit(90,5),json('1kb'),(req,res,next)=>{
     const keys = req.body?.keys ?? []
-    if (!Array.isArray(keys) || keys.length>2 || keys.some(k=>k!==null &&
+    if (!Array.isArray(keys) || keys.length>2 || (keys[0] && keys[0]===keys[1]) || keys.some(k=>k!==null &&
         (typeof k!=='string' || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(k)))) {
       return res.status(400).json({error:'badRequest'})
     }
@@ -170,10 +170,10 @@ export function createApi({db,catalog,r2,paths,password,production,domains}: Dep
       const song = songs.find(s=>s.id===id)
       if (!song) return res.sendStatus(404)
       const players:(Buffer|null)[] = res.locals.players
-      const pending = players.map(player=>player ? db.pendingScore(id,player) : 0)
+      const pending = players.map(player=>player ? db.pendingScore(id,player) : null)
       return res.json({...board(song,db.highScores(id),players),pending})
     }
-    const scores = new Map<string,ReturnType<typeof db.highScores>>()
+    const scores = new Map<string,SavedScore[]>()
     for (const row of db.highScores()) {
       if (!scores.has(row.song)) scores.set(row.song,[])
       scores.get(row.song)!.push(row)
@@ -190,14 +190,12 @@ export function createApi({db,catalog,r2,paths,password,production,domains}: Dep
         points<=0 || points>Math.floor(song.duration*2)*100) return res.status(400).json({error:'badRequest'})
     if (!validName(name)) return res.status(400).json({error:'invalidName'})
     if (!db.completedDance(song.id,req.sid,points)) return res.status(403).json({error:'unconfirmedDance'})
-    const {rows,summary} = board(song,db.highScores(id),players)
-    if (points<summary.cutoff || rows.some(row=>row.slot===slot && row.points>=points)) {
-      return res.status(409).json({error:'scoreChanged'})
-    }
-    const result = db.queueScore(id,players[slot],name,points)
+    const {summary} = board(song,db.highScores(id),players)
+    if (points<summary.cutoff) return res.status(409).json({error:'scoreChanged'})
+    const result = db.submitScore(id,players[slot],name,points)
     if (result==='full') return res.status(507).json({error:'scoreUnavailable'})
     if (result==='lower') return res.status(409).json({error:'scoreChanged'})
-    res.sendStatus(202)
+    res.sendStatus(result==='published' ? 201 : 202)
   })
   const catalogSong = (id:unknown) => typeof id==='string' && safeId.test(id) &&
     catalog.get().songs.some(song=>song.id===id)

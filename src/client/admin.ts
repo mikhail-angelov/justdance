@@ -59,12 +59,14 @@ function inbox(messages: SupportMessage[]) {
 function scoreQueue(scores:PendingScore[], songs:Song[]) {
   const list = document.createElement('details')
   const heading = document.createElement('summary')
-  let count = scores.length
+  const count = scores.length
+  const entries = new Map<PendingScore,HTMLElement>()
   heading.textContent = UI.scoreQueue+count
   list.open = count>0
   list.append(heading)
   for (const score of scores) {
     const box = document.createElement('section')
+    entries.set(score,box)
     box.className = 'submission'
     const name = document.createElement('b')
     name.textContent = score.name+' · '+score.points.toLocaleString(UI.lang)+UI.pts
@@ -81,8 +83,13 @@ function scoreQueue(scores:PendingScore[], songs:Song[]) {
         box.inert = true
         try {
           await post('admin/scores',{id:score.id,approve})
-          box.remove()
-          heading.textContent = UI.scoreQueue+(--count)
+          for (const [entry,row] of entries) {
+            if (entry===score || (approve && entry.name===score.name)) {
+              row.remove()
+              entries.delete(entry)
+            }
+          }
+          heading.textContent = UI.scoreQueue+entries.size
         } catch (error) {
           box.inert = false
           alert((error as Error).message)

@@ -6,6 +6,7 @@ import {join} from 'node:path'
 import {request} from 'node:http'
 import {once} from 'node:events'
 import {createApp} from '../src/server/app.ts'
+import {Database} from '../src/server/database.ts'
 
 const password = 'local-test-password'
 async function start(t, settings={}) {
@@ -46,6 +47,49 @@ async function login(post) {
   assert.equal(result.status,204)
   return result.headers.get('set-cookie').split(';')[0]
 }
+
+test('only an exact published nickname bypasses review, across players and songs',async t=>{
+  const {root,post,get}=await start(t)
+  const db=new Database(root)
+  try {
+    for (const id of ['short-one','short-two']) db.saveTrack({id,duration:5,level:1,trackUrl:'/track-assets/short.bin'},[])
+  } finally { db.close() }
+  const cookie=await login(post)
+  const queue=async ()=>(await (await get('/api/admin/review',{cookie})).json()).scores
+  const guest=(await get('/api/catalog')).headers.get('set-cookie').split(';')[0]
+  const keys=[crypto.randomUUID(),crypto.randomUUID()]
+  const score={id:'short-one',slot:0,keys,name:'Luna',points:900}
+  const submit=async changes=>(await post('scores',{...score,...changes},guest)).status
+  assert.equal(await submit({}),403)
+  for (const id of ['short-one','short-two']) {
+    for (const action of ['start','finish']) assert.equal((await post('events',{id,action},guest)).status,204)
+  }
+  assert.equal(await submit({}),202)
+  const [original]=await queue()
+  assert.equal(await submit({}),202)
+  assert.deepEqual(await queue(),[original])
+  const pending=await (await post('scores/board',{id:score.id,keys},guest)).json()
+  assert.deepEqual(pending.pending,[{name:'Luna',points:900},null])
+  assert.equal(await submit({slot:1}),202)
+  const [first,second]=await queue()
+  assert.equal((await post('admin/scores',{id:first.id,approve:true},cookie)).status,204)
+  assert.deepEqual(await queue(),[])
+  assert.equal((await post('admin/scores',{id:second.id,approve:true},cookie)).status,409)
+  assert.equal(await submit({points:950}),201)
+  assert.equal(await submit({keys:[keys[0],keys[0]],slot:1}),400)
+  assert.equal(await submit({points:950}),409)
+  const other={id:'short-two',keys:[crypto.randomUUID()]}
+  assert.equal(await submit({...other,name:'luna'}),202)
+  assert.equal((await queue()).length,1)
+  assert.equal(await submit({...other,name:' Luna ',points:960}),201)
+  assert.deepEqual(await queue(),[])
+  const board=await (await post('scores/board',other,guest)).json()
+  assert.deepEqual(board.pending,[null])
+  assert.equal(board.rows[0].name,'Luna')
+  assert.equal(board.rows[0].points,960)
+  assert.equal(await submit(other),409)
+  assert.equal(await submit({...other,points:1001}),400)
+})
 
 test('admin access needs a current session and logout invalidates it',async t=>{
   const {get,post}=await start(t)
@@ -229,7 +273,6 @@ const r2={R2_PUBLIC_URL:cdn,R2_ACCOUNT_ID:'a'.repeat(32),R2_BUCKET:'test',R2_ACC
 test('importing from another connection refreshes the catalog, assets and signed redirects',async t=>{
   const {root,get}=await start(t,r2)
   await get('/api/catalog')
-  const {Database}=await import('../src/server/database.ts')
   const db=new Database(root)
   const song={id:'extra',trackUrl:'/track-assets/'+name,r2:{video},preview:'/track-assets/test.mp4'}
   try {

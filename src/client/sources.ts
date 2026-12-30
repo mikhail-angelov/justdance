@@ -143,7 +143,7 @@ export async function verifySources(form: HTMLFormElement, song: Sources, previo
     } catch (error) {
       // Only a new track can be saved with one of two submitted links.
       if (previous || checks.length < 2 || !(error instanceof Error) || error.name==='AbortError') throw error
-      if (unavailableSource) throw Error(unavailableSource.message+' '+error.message)
+      if (unavailableSource) throw Error(unavailableSource.message+' '+error.message,{cause:error})
       unavailableSource = {service,message:error.message}
     } finally {
       controller.abort()

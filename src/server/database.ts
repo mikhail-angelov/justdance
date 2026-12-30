@@ -1,6 +1,7 @@
 import { DatabaseSync, type StatementSync } from 'node:sqlite'
 import { join } from 'node:path'
 import type { Song, Track } from '../types.ts'
+import type { SavedScore } from './scores.ts'
 
 const submissionBudget = 512 * 1024 ** 2
 const maxEntries = 500
@@ -31,6 +32,7 @@ export class Database {
       CREATE TABLE IF NOT EXISTS high_scores (
         song TEXT NOT NULL, player BLOB NOT NULL, name TEXT NOT NULL, points INTEGER NOT NULL,
         UNIQUE(song,player));
+      CREATE INDEX IF NOT EXISTS published_names ON high_scores(name);
       CREATE TABLE IF NOT EXISTS score_queue (
         id INTEGER PRIMARY KEY AUTOINCREMENT, created TEXT DEFAULT CURRENT_TIMESTAMP,
         song TEXT NOT NULL, player BLOB NOT NULL, name TEXT NOT NULL, points INTEGER NOT NULL,
@@ -39,6 +41,12 @@ export class Database {
       CREATE TABLE IF NOT EXISTS sources (id TEXT PRIMARY KEY, data TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS catalog (id TEXT PRIMARY KEY, data TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS track_assets (name TEXT PRIMARY KEY, body BLOB NOT NULL);`)
+    // Older versions queued even names already visible in the hall.
+    this.transaction(()=>{
+      const known = db.prepare(`SELECT DISTINCT name FROM score_queue q
+        WHERE EXISTS (SELECT 1 FROM high_scores h WHERE h.name=q.name)`).all()
+      for (const {name} of known) this.publishName(String(name))
+    })
     this.expireAdmins(Date.now())
     this.dataVersion = db.prepare('PRAGMA data_version')
   }
@@ -51,19 +59,26 @@ export class Database {
     return this.sql.prepare('SELECT data FROM catalog').all().map(row=>JSON.parse(String(row.data)))
   }
 
-  saveTrack(song: Song, files: {name:string,body:Buffer}[]) {
+  private transaction<T>(write:()=>T) {
     const db = this.sql
     db.exec('BEGIN IMMEDIATE')
     try {
-      const save = db.prepare('INSERT OR IGNORE INTO track_assets(name,body) VALUES (?,?)')
-      for (const {name,body} of files) save.run(name,body)
-      db.prepare('INSERT INTO catalog(id,data) VALUES (?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data')
-        .run(song.id,JSON.stringify(song))
+      const result = write()
       db.exec('COMMIT')
+      return result
     } catch (error) {
       db.exec('ROLLBACK')
       throw error
     }
+  }
+
+  saveTrack(song: Song, files: {name:string,body:Buffer}[]) {
+    this.transaction(()=>{
+      const save = this.sql.prepare('INSERT OR IGNORE INTO track_assets(name,body) VALUES (?,?)')
+      for (const {name,body} of files) save.run(name,body)
+      this.sql.prepare('INSERT INTO catalog(id,data) VALUES (?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data')
+        .run(song.id,JSON.stringify(song))
+    })
   }
 
   asset(name:string) {
@@ -87,39 +102,48 @@ export class Database {
   highScores(song?:string) {
     return this.sql.prepare('SELECT song,player,name,points FROM high_scores ' +
       (song ? 'WHERE song=? ' : '') + 'ORDER BY song,points DESC,rowid')
-      .all(...(song ? [song] : [])) as {song:string, player:Uint8Array, name:string, points:number}[]
+      .all(...(song ? [song] : [])) as SavedScore[]
   }
 
   pendingScore(song:string,player:Uint8Array) {
-    const row = this.sql.prepare('SELECT points FROM score_queue WHERE song=? AND player=?').get(song,player)
-    return row ? Number(row.points) : 0
+    const row = this.sql.prepare('SELECT name,points FROM score_queue WHERE song=? AND player=?').get(song,player)
+    return row ? {name:String(row.name),points:Number(row.points)} : null
   }
 
-  queueScore(song:string, player:Uint8Array, name:string, points:number) {
-    const previous = this.pendingScore(song,player)
-    if (previous>points) return 'lower'
-    if (!previous && this.queueSize()>=maxEntries) return 'full'
-    // A replacement gets a fresh ID so a stale approval cannot accept an unseen name.
-    this.sql.prepare('INSERT OR REPLACE INTO score_queue(song,player,name,points) VALUES (?,?,?,?)')
-      .run(song,player,name,points)
-    return 'queued'
+  submitScore(song:string, player:Uint8Array, name:string, points:number) {
+    return this.transaction(()=>{
+      if (this.sql.prepare('SELECT 1 FROM high_scores WHERE song=? AND player=? AND points>=?')
+        .get(song,player,points)) return 'lower'
+      const previous = this.pendingScore(song,player)
+      if (previous && previous.points>points) return 'lower'
+      if (previous?.points===points && previous.name===name) return 'queued'
+      const known = this.sql.prepare('SELECT 1 FROM high_scores WHERE name=? LIMIT 1').get(name)
+      if (!known && !previous && this.queueSize()>=maxEntries) return 'full'
+      // Replacements get fresh IDs. For known names this row is never visible outside the transaction.
+      this.sql.prepare('INSERT OR REPLACE INTO score_queue(song,player,name,points) VALUES (?,?,?,?)')
+        .run(song,player,name,points)
+      if (!known) return 'queued'
+      this.publishName(name)
+      return 'published'
+    })
+  }
+
+  private publishName(name:string) {
+    this.sql.prepare(`INSERT INTO high_scores(song,player,name,points)
+      SELECT song,player,name,points FROM score_queue WHERE name=?
+      ON CONFLICT(song,player) DO UPDATE SET name=excluded.name,points=excluded.points
+      WHERE excluded.points>high_scores.points`).run(name)
+    this.sql.prepare('DELETE FROM score_queue WHERE name=?').run(name)
   }
 
   moderateScore(id:number, approve:boolean) {
-    const db = this.sql
-    db.exec('BEGIN IMMEDIATE')
-    try {
-      if (approve) db.prepare(`INSERT INTO high_scores(song,player,name,points)
-        SELECT song,player,name,points FROM score_queue WHERE id=?
-        ON CONFLICT(song,player) DO UPDATE SET name=excluded.name,points=excluded.points
-        WHERE excluded.points>high_scores.points`).run(id)
-      const {changes} = db.prepare('DELETE FROM score_queue WHERE id=?').run(id)
-      db.exec('COMMIT')
-      return changes>0
-    } catch (error) {
-      db.exec('ROLLBACK')
-      throw error
-    }
+    return this.transaction(()=>{
+      if (!approve) return this.sql.prepare('DELETE FROM score_queue WHERE id=?').run(id).changes>0
+      const row = this.sql.prepare('SELECT name FROM score_queue WHERE id=?').get(id)
+      if (!row) return false
+      this.publishName(String(row.name))
+      return true
+    })
   }
 
   queueSize() {

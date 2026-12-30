@@ -95,11 +95,22 @@ const apiErrors: Record<string,string> = {
   unconfirmedDance: UI.unconfirmedDance,
 }
 
+export class ApiError extends Error {
+  readonly code:string
+  readonly status:number
+
+  constructor(code:string,status:number) {
+    super(apiErrors[code] || UI.offline)
+    this.code = code
+    this.status = status
+  }
+}
+
 export async function post(url: string, body: unknown) {
   const r = await fetch('/api/'+url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
   if (!r.ok) {
     const data = await r.json().catch(()=>({}))
-    throw Error(apiErrors[data.error] || UI.offline)
+    throw new ApiError(data?.error ?? '',r.status)
   }
   return r
 }
@@ -225,7 +236,7 @@ async function addVideo(file: File, title: string, intro: string, fitness: boole
       })
     } catch (error) {
       await delMany(['video:'+id,id]).catch(()=>{})
-      if ((error as Error).name==='QuotaExceededError') throw Error(UI.deviceFull)
+      if ((error as Error).name==='QuotaExceededError') throw Error(UI.deviceFull,{cause:error})
       throw error
     }
     songs.unshift(song)
@@ -292,7 +303,7 @@ export async function addSong(form: HTMLFormElement) {
     if (skipped) issues.push(UI.badLink+skipped+UI.notVerified)
   } catch (error) {
     if (!issues.length || (error as Error).name==='AbortError') throw error
-    throw Error(issues.join(' ')+' '+(error as Error).message)
+    throw Error(issues.join(' ')+' '+(error as Error).message,{cause:error})
   }
   const matches = (s: Song) => (sources.youtube && s.youtube===sources.youtube)||(sources.rutube && s.rutube===sources.rutube)
   if (songs.some(s=>!s.personal && matches(s))) throw Error(UI.alreadyAdded)
