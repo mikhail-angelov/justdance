@@ -19,20 +19,21 @@ fi
 mkdir -p "$out"
 tmp=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/move-tv.XXXXXX")
 trap 'rm -r "$tmp"' EXIT
-mkdir "$tmp/src"
-cp Launch.java Startup.java "$tmp/src/"
+src="$tmp/src/com/bconf/move/tv"
+mkdir -p "$src"
+cp Launch.java Startup.java "$src/"
 cp AndroidManifest.xml "$tmp/"
 case $mode in
   site|release|check) name=MOVE ;;
   lab)
     name=MOVE-lab
-    sed -e 's|https://justdance.bconf.com/|http://localhost:3000/|' Launch.java > "$tmp/src/Launch.java"
+    sed -e 's|https://justdance.bconf.com/|http://localhost:3000/|' Launch.java > "$src/Launch.java"
     sed -e 's/usesCleartextTraffic="false"/usesCleartextTraffic="true"/' AndroidManifest.xml > "$tmp/AndroidManifest.xml"
     ;;
   *) echo "Usage: $0 [check|site|lab|release]" >&2; exit 1 ;;
 esac
 mkdir "$tmp/classes"
-javac --release 8 -encoding UTF-8 -cp "$platform" -d "$tmp/classes" "$tmp"/src/*.java
+javac --release 8 -encoding UTF-8 -cp "$platform" -d "$tmp/classes" "$src"/*.java
 if [[ $mode == check ]]; then
   cp -R res "$tmp/"
   "$sdk/cmdline-tools/latest/bin/lint" --exitcode --quiet --sources "$tmp/src" --classpath "$tmp/classes" "$tmp"
